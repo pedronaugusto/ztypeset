@@ -48,6 +48,17 @@ The vendored upstreams have their own versions, recorded in `UPSTREAM.md` with
 `src/pins.zig` as their one home and `ci/verify-vendor.sh` as their gate. They
 move independently of this number.
 
+## Unreleased
+
+### Fixed
+
+- **libunibreak links as one object.** Five of its tables (East Asian width,
+  emoji, grapheme break, Indic conjunct break, word break) are built into the
+  unit that reads them, as libunibreak's own build does, and are no longer
+  units of their own too: compiled twice, `ub_is_op_east_asian` was defined
+  twice, and a link of the library's objects together, as a cross compile to
+  x86_64 Linux makes, refused it (`ld.lld: duplicate symbol`).
+
 ## 0.3.0
 
 ### Changed

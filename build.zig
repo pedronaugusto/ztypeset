@@ -240,21 +240,24 @@ const harfbuzz_public_headers = [_][]const u8{
 /// Note what is NOT here: an allocator seam. libunibreak allocates nothing at
 /// all -- its tables are static and its results go into a buffer the caller
 /// provides -- so unlike the other three there is nothing to route.
+///
+/// libunibreak builds five of its tables into the unit that reads them:
+/// eastasianwidthdef.c includes eastasianwidthdata.c, emojidef.c emojidata.c,
+/// graphemebreak.c graphemebreakdata.c and indicconjunctbreakdata.c, and
+/// wordbreak.c wordbreakdata.c, as its own build compiles them. Those five are
+/// not units of their own here: compiled twice, eastasianwidthdata.c's
+/// `ub_is_op_east_asian` is defined twice, which a link of every object
+/// together (an object of the library, as a cross compile makes) refuses.
 const libunibreak_sources = [_][]const u8{
-    "libs/libunibreak/src/eastasianwidthdata.c",
     "libs/libunibreak/src/eastasianwidthdef.c",
-    "libs/libunibreak/src/emojidata.c",
     "libs/libunibreak/src/emojidef.c",
     "libs/libunibreak/src/graphemebreak.c",
-    "libs/libunibreak/src/graphemebreakdata.c",
-    "libs/libunibreak/src/indicconjunctbreakdata.c",
     "libs/libunibreak/src/linebreak.c",
     "libs/libunibreak/src/linebreakdata.c",
     "libs/libunibreak/src/linebreakdef.c",
     "libs/libunibreak/src/unibreakbase.c",
     "libs/libunibreak/src/unibreakdef.c",
     "libs/libunibreak/src/wordbreak.c",
-    "libs/libunibreak/src/wordbreakdata.c",
 };
 
 const sheenbidi_sources = [_][]const u8{
