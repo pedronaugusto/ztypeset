@@ -25,6 +25,7 @@ down, [SECURITY.md](SECURITY.md) for the threat model, and
 
 ## Usage
 
+<!-- BEGIN GENERATED zig build docs -- usage -->
 ```zig
 const ztypeset = @import("ztypeset");
 
@@ -68,6 +69,7 @@ for (paragraph.shapingRuns()) |run| {
     }
 }
 ```
+<!-- END GENERATED -->
 
 Pick the face per run from `run.script` when you carry more than one; ztypeset
 has no fallback chain of its own.
@@ -79,6 +81,7 @@ compiles and runs; a test fails if either stops matching it.
 If the text wraps, ask where it may break, decide with your own width, and
 iterate a `Line` per visual line:
 
+<!-- BEGIN GENERATED zig build docs -- wrapping -->
 ```zig
 const breaks = paragraph.lineBreaks(); // one entry per code unit
 var start: usize = 0;
@@ -97,6 +100,7 @@ while (start < text.len) {
     start = end;
 }
 ```
+<!-- END GENERATED -->
 
 `Line` is not a convenience wrapper. UAX #9 applies rules L1 and L2 per line,
 so `paragraph.shapingRuns()` is the right answer only when the paragraph *is*

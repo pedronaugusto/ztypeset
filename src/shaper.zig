@@ -1,8 +1,8 @@
 //! Shaping one run of text through HarfBuzz.
 
-const std = @import("std");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const span = @import("span.zig");
 const types = @import("types.zig");
 const text_mod = @import("text.zig");
 const face_mod = @import("face.zig");
@@ -176,10 +176,7 @@ pub const Shaper = struct {
     /// Borrowed, and invalidated -- not just overwritten -- by the next
     /// `shape` on this shaper. Prefer the slice `shape` returns.
     pub fn glyphs(self: Shaper) []const types.Glyph {
-        const count = c.ztypesetShaperGlyphCount(self.handle);
-        if (count == 0) return &.{};
-        const ptr = c.ztypesetShaperGlyphs(self.handle) orelse return &.{};
-        return ptr[0..count];
+        return span.of(types.Glyph, c.ztypesetShaperGlyphs(self.handle), c.ztypesetShaperGlyphCount(self.handle));
     }
 
     /// The direction actually used, which is what `.auto` resolved to.

@@ -25,8 +25,6 @@
 //! All three run as tests in `src/ztypeset.zig`, and a field that moves on either
 //! side fails loudly instead of corrupting memory quietly.
 
-const std = @import("std");
-
 //=============================================================================
 // Results
 //=============================================================================
@@ -274,6 +272,7 @@ pub const Extents = extern struct {
 
 pub const Charmap = extern struct {
     platform_id: u16,
+    // glint-ignore: P008 -- the header's layout; both are only reported, and no call takes either
     encoding_id: u16,
     encoding: u32,
 };

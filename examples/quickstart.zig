@@ -1,36 +1,19 @@
-//! The example in README.md and in `src/ztypeset.zig`'s module doc, as a program
-//! that runs.
-//!
-//! It exists because the two copies of it disagreed. The README's loop was
-//! corrected to `shapeRun` -- the run shaped in the context of the whole text,
-//! so HarfBuzz can see the characters either side -- and the module doc kept
-//! shaping `text[run.offset..][0..run.length]`, which is the bug the README
-//! says was fixed. Nothing compiled either one, so nothing could tell.
-//!
-//! Now there is one copy. The regions between the `//<<<` and `//>>>` markers
-//! below are the source of both, and `src/example_test.zig` fails if either
-//! document has drifted from them. `zig build test` builds and RUNS this file,
-//! so an example that no longer compiles is a red build rather than a reader's
-//! afternoon.
-//!
-//! What is deliberately NOT inside the markers is the scaffolding a host
-//! supplies anyway: the allocator, the font bytes, the string, and -- for the
-//! second region -- the width decision, which is the one thing only the host
-//! can make.
+//! Shapes and rasterises a paragraph, whole and then line by line. README.md
+//! quotes the two regions (`bay docs`); what is outside them is what a host
+//! supplies: the allocator, the font bytes, the text and the line's width.
 
 const std = @import("std");
 const fonts = @import("fonts");
+const ztypeset = @import("ztypeset");
 
 pub fn main() !void {
-    var gpa_state: std.heap.DebugAllocator(.{}) = .init;
-    defer std.debug.assert(gpa_state.deinit() == .ok);
+    var gpa_state: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
+    defer std.debug.assert(gpa_state.deinit() == 0);
 
     const font_bytes = fonts.latin;
     const text = "Hello \u{395}\u{3bb}\u{3bb}\u{3b7}\u{3bd}\u{3b9}\u{3ba}\u{3ac} \u{43c}\u{438}\u{440}";
 
-    //<<<usage
-    const ztypeset = @import("ztypeset");
-
+    // --- README:usage ---
     // Copied, not borrowed: ztypeset keeps its own copy for as long as any handle
     // can reach it. Installing also warms the caches the upstreams keep for the
     // life of the process, so this allocator only ever sees ztypeset's working set.
@@ -70,9 +53,9 @@ pub fn main() !void {
             _ = bitmap;
         }
     }
-    //>>>usage
+    // --- README:usage ---
 
-    //<<<wrapping
+    // --- README:wrapping ---
     const breaks = paragraph.lineBreaks(); // one entry per code unit
     var start: usize = 0;
     while (start < text.len) {
@@ -89,7 +72,7 @@ pub fn main() !void {
         }
         start = end;
     }
-    //>>>wrapping
+    // --- README:wrapping ---
 }
 
 /// The host's decision, which is why it is not in the example: ztypeset reports
@@ -99,7 +82,7 @@ pub fn main() !void {
 /// falls back to the end of the text when there is none -- a real host would
 /// measure the shaped advance instead of counting bytes.
 fn chooseBreak(
-    breaks: []const @import("ztypeset").Break,
+    breaks: []const ztypeset.Break,
     start: usize,
     width: usize,
 ) usize {
