@@ -4292,24 +4292,24 @@ test "golden: the autohinter's coverage comes from GSUB, not the cmap alone" {
     const expected = .{
         .{ "arabic", fonts.arabic, LightSweep{
             .glyphs = 1415,
-            .refused = 2,
-            .first_refused = 262,
-            .digest = 0x164ded98f21af7e1,
-            .ink = 5415653,
+            .refused = 0,
+            .first_refused = 0,
+            .digest = 0x56d390488b11cba0,
+            .ink = 5515636,
         } },
         .{ "hebrew", fonts.hebrew, LightSweep{
             .glyphs = 151,
             .refused = 0,
             .first_refused = 0,
-            .digest = 0x9bdaf335a5a9b362,
-            .ink = 342784,
+            .digest = 0x5c42154a2bf845f2,
+            .ink = 342595,
         } },
         .{ "latin", fonts.latin, LightSweep{
             .glyphs = 3884,
             .refused = 0,
             .first_refused = 0,
-            .digest = 0xda4e410f0897e11a,
-            .ink = 17511770,
+            .digest = 0x79d00754f402e3e9,
+            .ink = 17496289,
         } },
     };
 
@@ -4813,4 +4813,26 @@ test "without the grapheme pass a caret has nowhere to move" {
     // Not "jump to the end", which is what an absent array used to mean.
     try std.testing.expectEqual(@as(usize, 1), paragraph.nextGrapheme(1));
     try std.testing.expectEqual(@as(usize, 2), paragraph.previousGrapheme(2));
+}
+
+test "a glyph over the library's bitmap limit is refused before it is drawn" {
+    const fixture = try Fixture.init();
+    defer fixture.deinit();
+    const face = try fixture.face(fonts.latin);
+    defer face.deinit();
+    const glyph = face.font.glyphIndex('H');
+
+    for ([_]ztypeset.RenderMode{ .a8, .sdf, .lcd, .lcd_v }) |mode| {
+        const bitmap = try face.renderGlyph(glyph, mode, .none, 0, 0);
+        const bytes = @as(usize, @intCast(bitmap.pitch)) * bitmap.height;
+        try fixture.library.setMaxBitmap(bytes - 1);
+        try std.testing.expectError(error.BitmapTooLarge, face.renderGlyph(glyph, mode, .none, 0, 0));
+        try fixture.library.setMaxBitmap(1 << 20);
+        _ = try face.renderGlyph(glyph, mode, .none, 0, 0);
+    }
+    // At the largest size a face takes, an ordinary letter is over the default.
+    try fixture.library.setMaxBitmap(16 << 20);
+    try face.setPixelSize(16384, 16384);
+    try std.testing.expectError(error.BitmapTooLarge, face.renderGlyph(glyph, .a8, .none, 0, 0));
+    try std.testing.expectError(error.InvalidArgument, fixture.library.setMaxBitmap(0));
 }

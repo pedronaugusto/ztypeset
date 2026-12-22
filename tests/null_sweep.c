@@ -100,6 +100,7 @@ int main(int argc, char** argv) {
   //--------------------------------------------------------------------------
   REFUSES_OUT(ztypesetLibraryCreate(NULL));
   REFUSES(ztypesetLibrarySetSdfSpread(NULL, 8));
+  REFUSES(ztypesetLibrarySetMaxBitmap(NULL, 1));
 
   uint32_t count = 12345u;
   REFUSES(ztypesetLibraryCountFaces(NULL, "x", 1, &count));

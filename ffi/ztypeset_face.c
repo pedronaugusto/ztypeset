@@ -45,6 +45,8 @@ ZtypesetResult ztypesetLibraryCreate(ZtypesetLibrary** out) {
   }
 
   FT_Add_Default_Modules(library->ft);
+  library->sdf_spread = 8u;  // FreeType's DEFAULT_SPREAD
+  library->max_bitmap = ZTYPESET_MAX_BITMAP_DEFAULT;
 
   // Deliberately NOT FT_Set_Default_Properties, which FT_Init_FreeType calls.
   // That function reads the FREETYPE_PROPERTIES environment variable and lets
@@ -101,8 +103,19 @@ ZtypesetResult ztypesetLibrarySetSdfSpread(ZtypesetLibrary* library,
   // not the other would make this function a half-truth the day that changes.
   FT_Error error = FT_Property_Set(library->ft, "sdf", "spread", &value);
   if (error != FT_Err_Ok) return ztypesetFromFtError(error);
+  library->sdf_spread = spread;
   error = FT_Property_Set(library->ft, "bsdf", "spread", &value);
   return ztypesetFromFtError(error);
+}
+
+ZtypesetResult ztypesetLibrarySetMaxBitmap(ZtypesetLibrary* library,
+                                           size_t max_bytes) {
+  if (library == NULL || max_bytes == 0u) {
+    return ZTYPESET_RESULT_INVALID_ARGUMENT;
+  }
+  if (libraryIsReleased(library)) return ZTYPESET_RESULT_INVALID_ARGUMENT;
+  library->max_bitmap = max_bytes;
+  return ZTYPESET_RESULT_OK;
 }
 
 //===----------------------------------------------------------------------===//
@@ -257,10 +270,9 @@ static ZtypesetResult initVariations(ZtypesetFont* font) {
   return ZTYPESET_RESULT_OK;
 }
 
-ZtypesetResult ztypesetFontCreateFromMemory(ZtypesetLibrary* library,
-                                            const void* data,
-                                      size_t size, uint32_t face_index,
-                                      ZtypesetFont** out) {
+static ZtypesetResult createFont(ZtypesetLibrary* library, const void* data,
+                                 size_t size, uint32_t face_index,
+                                 ZtypesetFont** out) {
   if (out == NULL) return ZTYPESET_RESULT_INVALID_ARGUMENT;
   *out = NULL;
   if (library == NULL || data == NULL || size == 0u) {
@@ -336,6 +348,24 @@ ZtypesetResult ztypesetFontCreateFromMemory(ZtypesetLibrary* library,
   library->live_fonts += 1u;
   *out = font;
   return ZTYPESET_RESULT_OK;
+}
+
+ZtypesetResult ztypesetFontCreateFromMemory(ZtypesetLibrary* library,
+                                            const void* data, size_t size,
+                                            uint32_t face_index,
+                                            ZtypesetFont** out) {
+  const size_t refusals = ztypesetRefusals();
+  const ZtypesetResult result =
+      createFont(library, data, size, face_index, out);
+  if (refusals == ztypesetRefusals()) return result;
+  // Both parsers answer some refused allocations as a table they could not
+  // read, and go on without others. The font is neither bad nor whole.
+  if (result == ZTYPESET_RESULT_OK) {
+    ztypesetFontDestroy(*out);
+    *out = NULL;
+  }
+  ztypesetSetErrorDetail("out of memory while reading the font");
+  return ZTYPESET_RESULT_OUT_OF_MEMORY;
 }
 
 void ztypesetFontDestroy(ZtypesetFont* font) {

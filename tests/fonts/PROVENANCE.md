@@ -5,11 +5,8 @@ Four Noto files — three static faces and one variable font — each under the
 system fonts, and so the golden shaping results mean something, which they only
 can against exact bytes.
 
-`SHA256SUMS` records every font and licence file here — the bytes the goldens
-depend on — and `ci/verify-vendor.sh` checks it, in the same job that proves
-`libs/` matches its pinned upstreams. A font that changed silently would turn a
-real shaping regression into a puzzling one. (This document and the sums file
-itself are not listed, for the obvious reason.)
+`SHA256SUMS` records the bytes the golden results were measured against, for
+`sha256sum -c` when a font is replaced.
 
 | File | Source | Why this font |
 |---|---|---|

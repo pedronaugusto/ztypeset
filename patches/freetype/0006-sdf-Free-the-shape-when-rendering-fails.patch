@@ -1,0 +1,188 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 00:22:00 +0000
+Subject: [PATCH 6/6] [sdf] Free the shape when rendering fails.
+
+* src/sdf/ftsdf.c (sdf_raster_render): Release the shape at `Exit`, which
+every failure of the decomposition and the generators jumps to.
+(split_sdf_shape): On failure release the edges that no contour owns and
+give the shape a list of the contours that still exist.
+(split_sdf_conic, split_sdf_cubic): Release `left` when `right` cannot be
+allocated.
+(sdf_generate_with_overlaps): On failure give the contours back to the
+shape.
+(sdf_conic_to): Return the error of `sdf_line_to`.
+
+Found by refusing each allocation in turn, 2026-12-22.  Upstream's master
+d23519ac75 has the same code.
+---
+ src/sdf/ftsdf.c | 80 +++++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 67 insertions(+), 13 deletions(-)
+
+diff --git a/src/sdf/ftsdf.c b/src/sdf/ftsdf.c
+index d9d43fc..7489dee 100644
+--- a/src/sdf/ftsdf.c
++++ b/src/sdf/ftsdf.c
+@@ -725,7 +725,7 @@
+          ( control_1->x == to->x &&
+            control_1->y == to->y )               )
+     {
+-      sdf_line_to( to, user );
++      error = sdf_line_to( to, user );
+       goto Exit;
+     }
+ 
+@@ -1090,7 +1090,13 @@
+     /* Do allocation and add the lines to the list. */
+ 
+     FT_CALL( sdf_edge_new( memory, &left ) );
+-    FT_CALL( sdf_edge_new( memory, &right ) );
++
++    error = sdf_edge_new( memory, &right );
++    if ( error )
++    {
++      sdf_edge_done( memory, &left );
++      goto Exit;
++    }
+ 
+     left->start_pos  = cpos[0];
+     left->end_pos    = cpos[2];
+@@ -1174,8 +1180,14 @@
+   Append:
+     /* Do allocation and add the lines to the list. */
+ 
+-    FT_CALL( sdf_edge_new( memory, &left) );
+-    FT_CALL( sdf_edge_new( memory, &right) );
++    FT_CALL( sdf_edge_new( memory, &left ) );
++
++    error = sdf_edge_new( memory, &right );
++    if ( error )
++    {
++      sdf_edge_done( memory, &left );
++      goto Exit;
++    }
+ 
+     left->start_pos  = cpos[0];
+     left->end_pos    = cpos[3];
+@@ -1203,8 +1215,9 @@
+     FT_Error   error = FT_Err_Ok;
+     FT_Memory  memory;
+ 
+-    SDF_Contour*  contours;
++    SDF_Contour*  contours     = NULL;
+     SDF_Contour*  new_contours = NULL;
++    SDF_Edge*     new_edges    = NULL;
+ 
+ 
+     if ( !shape || !shape->memory )
+@@ -1219,9 +1232,7 @@
+     /* for each contour */
+     while ( contours )
+     {
+-      SDF_Edge*  edges     = contours->edges;
+-      SDF_Edge*  new_edges = NULL;
+-
++      SDF_Edge*     edges = contours->edges;
+       SDF_Contour*  tempc;
+ 
+ 
+@@ -1320,6 +1331,33 @@
+     shape->contours = new_contours;
+ 
+   Exit:
++    if ( error && shape && shape->memory )
++    {
++      /* release the edges that no contour owns yet */
++      while ( new_edges )
++      {
++        SDF_Edge*  temp = new_edges;
++
++
++        new_edges = new_edges->next;
++        sdf_edge_done( memory, &temp );
++      }
++
++      /* The contours split so far are gone from the shape's list; */
++      /* leave it with their replacements and the unsplit rest.    */
++      while ( new_contours )
++      {
++        SDF_Contour*  temp = new_contours;
++
++
++        new_contours = new_contours->next;
++        temp->next   = contours;
++        contours     = temp;
++      }
++
++      shape->contours = contours;
++    }
++
+     return error;
+   }
+ 
+@@ -3627,12 +3665,13 @@
+       /* Use `temp_shape` to hold the new contour. */
+       /* Now, `temp_shape` has only one contour.   */
+       temp_shape.contours = contour;
++      shape->contours     = temp_contour;
+ 
+       /* finally generate the SDF */
+-      FT_CALL( sdf_generate_subdivision( internal_params,
+-                                         &temp_shape,
+-                                         spread,
+-                                         &bitmaps[i] ) );
++      error = sdf_generate_subdivision( internal_params,
++                                        &temp_shape,
++                                        spread,
++                                        &bitmaps[i] );
+ 
+       /* Since `split_sdf_shape` deallocated the original */
+       /* contours list we need to assign the new value to */
+@@ -3640,6 +3679,9 @@
+       temp_shape.contours->next = head;
+       head                      = temp_shape.contours;
+ 
++      if ( error )
++        goto Exit;
++
+       /* Simply flip the orientation in case of post-script fonts */
+       /* so as to avoid modificatons in the combining phase.      */
+       if ( internal_params.orientation == FT_ORIENTATION_FILL_LEFT )
+@@ -3658,6 +3700,7 @@
+ 
+     /* assign the new contour list to `shape->contours` */
+     shape->contours = head;
++    head            = NULL;
+ 
+     /* cast the output bitmap buffer */
+     t = (FT_SDFFormat*)bitmap->buffer;
+@@ -3705,6 +3748,17 @@
+     }
+ 
+   Exit:
++    /* after a failure, give the contours already processed back to */
++    /* the shape, which holds the rest                              */
++    while ( head )
++    {
++      temp_contour = head;
++      head         = head->next;
++
++      temp_contour->next = shape->contours;
++      shape->contours    = temp_contour;
++    }
++
+     /* deallocate orientations array */
+     if ( orientations )
+       FT_FREE( orientations );
+@@ -3873,10 +3927,10 @@
+                                          shape, sdf_params->spread,
+                                          sdf_params->root.target ) );
+ 
++  Exit:
+     if ( shape )
+       sdf_shape_done( &shape );
+ 
+-  Exit:
+     return error;
+   }
+ 

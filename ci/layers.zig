@@ -4,7 +4,7 @@ const gantry = @import("gantry");
 
 pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "externs", .patterns = &.{"src/c.zig"} },
-    .{ .name = "vocabulary", .patterns = &.{ "src/error.zig", "src/pins.zig", "src/span.zig", "src/types.zig" } },
+    .{ .name = "vocabulary", .patterns = &.{ "src/error.zig", "src/span.zig", "src/types.zig" } },
     .{ .name = "text", .patterns = &.{ "src/script.zig", "src/source.zig", "src/text.zig" } },
     .{ .name = "allocator bridge", .patterns = &.{"src/memory.zig"} },
     .{ .name = "fonts and paragraphs", .patterns = &.{ "src/face.zig", "src/paragraph.zig" } },

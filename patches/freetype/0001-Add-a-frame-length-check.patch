@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Behdad=20Esfahbod=20=28=D8=A8=D9=87=D8=AF=D8=A7=D8=AF=20?=
+ =?UTF-8?q?=D8=A7=D8=B3=D9=81=D9=87=D8=A8=D8=AF=29?= <behdad@behdad.org>
+Date: Tue, 10 Nov 2026 10:45:27 +0100
+Subject: [PATCH 1/6] Add a frame length check.
+
+This is especially necessary for environments like Windows where `long` is
+32-bit.
+
+* src/truetype/ttgxvar.c (tt_var_load_item_variation_store): Add guard for
+  variation region list size.
+
+Fixes issue #1484.
+
+Upstream commit f1f3f7d722ba3e1ff5940edc5bad680614d83eda.
+---
+ src/truetype/ttgxvar.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/src/truetype/ttgxvar.c b/src/truetype/ttgxvar.c
+index d3f8c30..6f8891b 100644
+--- a/src/truetype/ttgxvar.c
++++ b/src/truetype/ttgxvar.c
+@@ -595,7 +595,16 @@
+       goto Exit;
+     itemStore->regionCount = region_count;
+ 
+-    if ( FT_FRAME_ENTER( (FT_Long)region_count * axis_count * 6 ) )
++    /* a wrapped frame length would under-size the frame below */
++    if ( axis_count && region_count > FT_ULONG_MAX / 6 / axis_count )
++    {
++      FT_TRACE2(( "tt_var_load_item_variation_store:"
++                  " too large variation region list\n" ));
++      error = FT_THROW( Invalid_Table );
++      goto Exit;
++    }
++
++    if ( FT_FRAME_ENTER( (FT_ULong)region_count * axis_count * 6 ) )
+     {
+       FT_TRACE2(( "tt_var_load_item_variation_store:"
+                   " not enough data for variation regions\n" ));

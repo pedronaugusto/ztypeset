@@ -535,11 +535,30 @@ static ZtypesetResult copyBitmap(ZtypesetFace* face, const FT_Bitmap* bitmap,
   return ZTYPESET_RESULT_OK;
 }
 
-ZtypesetResult ztypesetFaceRenderGlyph(ZtypesetFace* face, uint32_t glyph_id,
-                                 ZtypesetRenderMode mode,
-    ZtypesetHinting hinting,
-                                 int32_t offset_x, int32_t offset_y,
-                                 ZtypesetGlyphBitmap* out) {
+/// Whether the slot's outline, drawn in `mode`, takes more bytes than the
+/// library allows. From the control box, which holds the ink: the bitmap is
+/// never larger.
+static bool overBitmapLimit(const ZtypesetLibrary* library, FT_GlyphSlot slot,
+                            ZtypesetRenderMode mode) {
+  FT_BBox box;
+  FT_Outline_Get_CBox(&slot->outline, &box);
+  // 64-bit: FT_Pos is 32 bits wide on Windows and the difference of two may
+  // not fit. A pixel either side covers the rounding out to whole pixels.
+  uint64_t width = (uint64_t)(((int64_t)box.xMax - box.xMin) / 64 + 2);
+  uint64_t height = (uint64_t)(((int64_t)box.yMax - box.yMin) / 64 + 2);
+  if (mode == ZTYPESET_RENDER_MODE_SDF) {
+    width += 2u * (uint64_t)library->sdf_spread;
+    height += 2u * (uint64_t)library->sdf_spread;
+  }
+  const uint64_t channels =
+      ztypesetBitmapFormatChannels(bitmapFormatOf(mode));
+  return width * height * channels > (uint64_t)library->max_bitmap;
+}
+
+static ZtypesetResult renderGlyph(ZtypesetFace* face, uint32_t glyph_id,
+                                  ZtypesetRenderMode mode,
+                                  ZtypesetHinting hinting, int32_t offset_x,
+                                  int32_t offset_y, ZtypesetGlyphBitmap* out) {
   if (out == NULL) return ZTYPESET_RESULT_INVALID_ARGUMENT;
   memset(out, 0, sizeof(*out));
 
@@ -552,6 +571,9 @@ ZtypesetResult ztypesetFaceRenderGlyph(ZtypesetFace* face, uint32_t glyph_id,
   // a reusable, atlas-sampled field would be pointless.
   if (mode != ZTYPESET_RENDER_MODE_SDF && (offset_x != 0 || offset_y != 0)) {
     FT_Outline_Translate(&slot->outline, offset_x, offset_y);
+  }
+  if (overBitmapLimit(face->font->library, slot, mode)) {
+    return ZTYPESET_RESULT_BITMAP_TOO_LARGE;
   }
   const FT_Error error = FT_Render_Glyph(slot, ftRenderMode(mode));
   if (error != FT_Err_Ok) {
@@ -620,6 +642,20 @@ ZtypesetResult ztypesetFaceRenderGlyph(ZtypesetFace* face, uint32_t glyph_id,
   out->top = slot->bitmap_top;
   out->x_advance = ztypesetFrom266(slot->advance.x);
   return ZTYPESET_RESULT_OK;
+}
+
+ZtypesetResult ztypesetFaceRenderGlyph(ZtypesetFace* face, uint32_t glyph_id,
+                                       ZtypesetRenderMode mode,
+                                       ZtypesetHinting hinting,
+                                       int32_t offset_x, int32_t offset_y,
+                                       ZtypesetGlyphBitmap* out) {
+  const size_t refusals = ztypesetRefusals();
+  const ZtypesetResult result =
+      renderGlyph(face, glyph_id, mode, hinting, offset_x, offset_y, out);
+  if (refusals == ztypesetRefusals()) return result;
+  // FreeType drops an edge or a hint it had no memory for and carries on.
+  if (out != NULL) memset(out, 0, sizeof(*out));
+  return ZTYPESET_RESULT_OUT_OF_MEMORY;
 }
 
 ZtypesetResult ztypesetFaceGlyphExtents(ZtypesetFace* face, uint32_t glyph_id,

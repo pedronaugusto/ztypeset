@@ -6,7 +6,7 @@
 * text=auto eol=lf
 
 # The files the package holds as bytes, read exactly as they are.
-libs/** binary
+patches/** binary
 tests/fonts/** binary
 
 # Two changes that add lines under one group of CHANGELOG.md both keep them, with no

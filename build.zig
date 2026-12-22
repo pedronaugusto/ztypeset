@@ -1,12 +1,13 @@
 const std = @import("std");
+const retrofit = @import("retrofit");
 const Compile = std.Build.Step.Compile;
 const LazyPath = std.Build.LazyPath;
 
 //=============================================================================
 // What is compiled.
 //
-// Every list is explicit: a glob would silently compile what the next upstream
-// drops in, and silently stop compiling a file it renamed.
+// Every list is explicit: a glob would silently compile what the next release
+// adds, and silently stop compiling a file it renamed.
 //=============================================================================
 
 /// FreeType, reduced to the modules `ffi/ztypeset_ftmodules.h` registers; the
@@ -283,15 +284,15 @@ const Libraries = struct {
     }
 };
 
-/// Where each upstream's tree is.
+/// Where each upstream's tree is: HarfBuzz's is its `src/` alone.
 const Upstreams = struct {
     freetype: LazyPath,
     harfbuzz: LazyPath,
 
     fn of(b: *std.Build) Upstreams {
         return .{
-            .freetype = b.path("libs/freetype"),
-            .harfbuzz = b.path("libs/harfbuzz/src"),
+            .freetype = retrofit.patched(b, b.dependency("freetype", .{}).path(""), b.path("patches/freetype")),
+            .harfbuzz = retrofit.patched(b, b.dependency("harfbuzz", .{}).path(""), b.path("patches/harfbuzz")),
         };
     }
 };

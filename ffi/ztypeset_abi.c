@@ -198,12 +198,12 @@ void ztypesetAbiLayout(ZtypesetAbiLayout* out) {
   // Kept in step by hand with the enum in ztypeset.h. The Zig side asserts its
   // own exhaustive mapping has the same count, so adding a result there and
   // forgetting it here fails a test.
-  out->result_count = 10u;
+  out->result_count = 11u;
 
   // Sizes as this compiler chose them, and the last enumerator of each, so a
   // consumer can check both its tag type and its values.
   out->result_size = (uint32_t)sizeof(ZtypesetResult);
-  out->result_last = (uint32_t)ZTYPESET_RESULT_BUFFER_TOO_SMALL;
+  out->result_last = (uint32_t)ZTYPESET_RESULT_BITMAP_TOO_LARGE;
   out->direction_size = (uint32_t)sizeof(ZtypesetDirection);
   out->direction_last = (uint32_t)ZTYPESET_DIRECTION_BTT;
   out->cluster_level_size = (uint32_t)sizeof(ZtypesetClusterLevel);

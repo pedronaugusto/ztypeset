@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Behdad Esfahbod <behdad@behdad.org>
+Date: Fri, 4 Dec 2026 11:18:51 -0600
+Subject: [PATCH] [ot] Use a constant-expression NaN for the scalar cache
+ (#6970)
+
+AIX XL 16.1 defines NAN using a pointer cast, which cannot initialize
+the scalar cache's constexpr sentinel. Use numeric_limits<float>'s
+quiet_NaN() to preserve the sentinel without relying on that macro.
+
+Reproduced the error with an emulated AIX NAN definition and verified
+C++11 compilation and cache behavior with GCC and Clang. The full
+Meson build and test suite pass (324 passed, one skipped).
+
+Fixes: https://github.com/harfbuzz/harfbuzz/issues/6969
+
+(Upstream's 12688a8b7074bbf9965573912c53dbf9d45506a7, its path relative to
+`src/`. Windows' C runtime 10.0.19041 defines NAN as an expression Clang
+does not accept as a constant either.)
+---
+ hb-ot-layout-common.hh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/hb-ot-layout-common.hh b/hb-ot-layout-common.hh
+--- a/hb-ot-layout-common.hh
++++ b/hb-ot-layout-common.hh
+@@ -2697,7 +2697,7 @@
+ {
+   private:
+   static constexpr unsigned STATIC_LENGTH = 128;
+-  static constexpr float INVALID = NAN;
++  static constexpr float INVALID = std::numeric_limits<float>::quiet_NaN ();
+ 
+   public:
+   hb_scalar_cache_t () {}

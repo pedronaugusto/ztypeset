@@ -253,6 +253,10 @@ static ZtypesetBlockHeader* headerOf(void* payload) {
                             sizeof(ZtypesetBlockHeader));
 }
 
+static _Thread_local size_t g_refusals = 0u;
+
+size_t ztypesetRefusals(void) { return g_refusals; }
+
 /// The header of a live block, with both checks already made: the header has
 /// to be plausible, and if the caller named an allocator it has to be the one
 /// on record.
@@ -290,7 +294,10 @@ void* ztypesetAllocFrom(ZtypesetAllocatorId id, size_t size, size_t alignment) {
 
   unsigned char* base =
       (unsigned char*)allocator->allocate(allocator->user, total, backing);
-  if (base == NULL) return NULL;
+  if (base == NULL) {
+    g_refusals += 1u;
+    return NULL;
+  }
 
   unsigned char* payload = base + prefix;
   ZtypesetBlockHeader* header = headerOf(payload);
@@ -382,8 +389,8 @@ void* ztypesetReallocFrom(ZtypesetAllocatorId id, void* block, size_t new_size,
 //===----------------------------------------------------------------------===//
 // The same, for memory that belongs to the process rather than to one object.
 //
-// Shaper handles, and every allocation HarfBuzz makes, because neither of those can be told to use anything narrower. A new
-// block comes from whatever is installed now; an existing one is grown and
+// Shaper handles, and every allocation HarfBuzz makes, because neither of
+// those can be told to use anything narrower. A new block comes from whatever is installed now; an existing one is grown and
 // freed through the entry it recorded, whatever is installed now.
 //===----------------------------------------------------------------------===//
 
@@ -526,6 +533,8 @@ const char* ztypesetResultName(ZtypesetResult result) {
       return "shape failed";
     case ZTYPESET_RESULT_BUFFER_TOO_SMALL:
       return "buffer too small";
+    case ZTYPESET_RESULT_BITMAP_TOO_LARGE:
+      return "bitmap over the library's limit";
   }
   // Not reachable through the enum, but a caller can cast anything into it.
   return "unknown result";
