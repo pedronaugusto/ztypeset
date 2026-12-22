@@ -1,6 +1,6 @@
-/* Before main: HarfBuzz's three environment variables at values that change
- * what it does, so every test that links this runs under them. HB_NO_GETENV in
- * build.zig is what makes them inert. */
+/* HarfBuzz's three environment variables at values that change what it does,
+ * set by a test before its first use of HarfBuzz, which reads them once.
+ * HB_NO_GETENV in build.zig is what makes them inert. */
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200112L
 #endif
@@ -14,7 +14,8 @@ static void set(const char* name, const char* value) {
 #endif
 }
 
-__attribute__((constructor)) static void hostileEnvironment(void) {
+void ztypesetTestHostileEnvironment(void);
+void ztypesetTestHostileEnvironment(void) {
   set("HB_SHAPER_LIST", "fallback");
   set("HB_FONT_FUNCS", "ft");
   set("HB_FACE_LOADER", "no-such-loader");
