@@ -615,11 +615,15 @@ static ZtypesetResult countClose(void* user) {
   return ZTYPESET_RESULT_OK;
 }
 
+// tests/environment.c.
+void ztypesetTestHostileEnvironment(void);
+
 int main(int argc, char** argv) {
   // See the phase-marker note above: a buffered transcript is lost on a
   // crash, which is the one run where it is worth having.
   setvbuf(stdout, NULL, _IONBF, 0);
   installFaultReporter();
+  ztypesetTestHostileEnvironment();
 
   if (argc < 2) {
     printf("usage: %s <font.ttf>\n", argv[0]);

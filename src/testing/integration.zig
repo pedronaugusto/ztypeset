@@ -43,6 +43,7 @@ const ppem: u32 = 32;
 /// A host that shapes without a language and never asks for FreeType metrics
 /// allocates neither. Both are recorded in UPSTREAM.md.
 fn warmProcessCaches() !void {
+    ztypesetTestHostileEnvironment();
     const library = try ztypeset.Library.init();
     defer library.deinit();
     const font = try library.createFont(fonts.hebrew, 0);
@@ -57,6 +58,9 @@ fn warmProcessCaches() !void {
         _ = try shaper.shape(face, "a", .{ .language = language });
     }
 }
+
+/// Sets HarfBuzz's environment variables against the suite (tests/environment.c).
+extern fn ztypesetTestHostileEnvironment() void;
 
 /// Every language tag the suite uses, so the intern table is populated before
 /// anything is counted.
@@ -126,7 +130,8 @@ fn expectGlyphIds(glyphs: []const ztypeset.Glyph, expected: []const u32) !void {
 //=============================================================================
 
 test "the suite runs with the environment HarfBuzz would read set against it" {
-    // tests/environment.c set it, before anything here ran.
+    const fixture = try Fixture.init();
+    defer fixture.deinit();
     const list = std.c.getenv("HB_SHAPER_LIST") orelse return error.NoHostileEnvironment;
     try std.testing.expectEqualStrings("fallback", std.mem.span(list));
 }

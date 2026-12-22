@@ -295,6 +295,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/ztypeset.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
     module.linkLibrary(libraries.ztypeset);
 }
@@ -513,6 +514,7 @@ const Suite = struct {
                 .target = s.target,
                 .optimize = s.optimize,
                 .link_libc = true,
+                .sanitize_c = sanitize,
                 .imports = &.{
                     .{ .name = "fonts", .module = s.fonts },
                     .{ .name = "shakedown", .module = s.shakedown },
@@ -554,8 +556,8 @@ const Suite = struct {
         _ = s.runC(internal);
     }
 
-    /// HarfBuzz's environment variables set before `main`, to values that change
-    /// what it does: with HB_NO_GETENV they change nothing.
+    /// What sets HarfBuzz's environment variables to values that change what it
+    /// does: with HB_NO_GETENV they change nothing.
     fn hostileEnvironment(s: Suite, exe: *Compile) void {
         exe.root_module.addCSourceFile(.{ .file = s.p.path("tests/environment.c"), .flags = &(c_base ++ warnings) });
     }
