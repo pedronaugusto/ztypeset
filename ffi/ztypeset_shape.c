@@ -213,7 +213,7 @@ static ZtypesetResult shapeInto(ZtypesetShaper* shaper, ZtypesetFace* face,
   // they cost something to compute. ztypeset asks always: a flag a consumer
   // cannot rely on being computed is a flag it has to assume the worst about,
   // and assuming the worst is exactly the re-shaping the flags exist to
-  // avoid. The cost is measured in README.md.
+  // avoid.
   //
   // Set here with the rest of the buffer's properties rather than once at
   // creation. hb_buffer_t::clear() does not reset flags today
@@ -334,30 +334,28 @@ static bool rangeIsUsable(const void* text, size_t length,
                                       offset + run_length);
 }
 
-ZtypesetResult ztypesetShaperShape(ZtypesetShaper* shaper, ZtypesetFace* face,
-                             const void* text, size_t length,
-                             ZtypesetEncoding encoding, size_t run_offset,
-                             size_t run_length,
-                             const ZtypesetShapeParams* params) {
+/// Every check ztypesetShaperShape makes but the one of the text itself,
+/// which `trusted` skips.
+static ZtypesetResult shapeChecked(ZtypesetShaper* shaper, ZtypesetFace* face,
+                                   const void* text, size_t length,
+                                   ZtypesetEncoding encoding, size_t run_offset,
+                                   size_t run_length,
+                                   const ZtypesetShapeParams* params,
+                                   bool trusted) {
   if (shaper == NULL) return ZTYPESET_RESULT_INVALID_ARGUMENT;
+  // Before the other checks: a refused shape leaves no earlier shape's
+  // glyphs behind.
   resetResults(shaper);
 
   if (face == NULL || params == NULL) return ZTYPESET_RESULT_INVALID_ARGUMENT;
   if (text == NULL && length != 0u) return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  // Zero for an encoding this build does not name, which is how a consumer
-  // compiled against a newer header is refused rather than misread.
   if (ztypesetEncodingUnitSize(encoding) == 0u) {
     return ZTYPESET_RESULT_INVALID_ARGUMENT;
   }
-  // HarfBuzz counts text in unsigned int, in code units of whichever
-  // hb_buffer_add_* it is given.
+  // HarfBuzz takes lengths as int.
   if (length > (size_t)INT_MAX) return ZTYPESET_RESULT_INVALID_ARGUMENT;
   if (!paramsAreUsable(params)) return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  // The whole text, not the run: this text is borrowed and ztypeset has never
-  // seen it before, so a malformed unit anywhere in it is worth saying so
-  // about. It is also the reason ztypesetShaperShapeRun exists -- iterating a
-  // paragraph's runs through THIS entry point pays the walk once per run.
-  if (!ztypesetTextIsWellFormed(text, length, encoding)) {
+  if (!trusted && !ztypesetTextIsWellFormed(text, length, encoding)) {
     return ZTYPESET_RESULT_INVALID_TEXT;
   }
   if (!rangeIsUsable(text, length, encoding, run_offset, run_length)) {
@@ -368,41 +366,21 @@ ZtypesetResult ztypesetShaperShape(ZtypesetShaper* shaper, ZtypesetFace* face,
                    run_length, params->direction, params->script, params);
 }
 
-ZtypesetResult ztypesetShaperShapeRun(ZtypesetShaper* shaper,
-                                      ZtypesetFace* face,
-                                const ZtypesetParagraph* paragraph,
-                                const ZtypesetShapingRun* run,
-                                const ZtypesetShapeParams* params) {
-  if (shaper == NULL) return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  resetResults(shaper);
+ZtypesetResult ztypesetShaperShape(ZtypesetShaper* shaper, ZtypesetFace* face,
+                                   const void* text, size_t length,
+                                   ZtypesetEncoding encoding, size_t run_offset,
+                                   size_t run_length,
+                                   const ZtypesetShapeParams* params) {
+  return shapeChecked(shaper, face, text, length, encoding, run_offset,
+                      run_length, params, false);
+}
 
-  if (face == NULL || paragraph == NULL || run == NULL || params == NULL) {
-    return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  }
-  // The run carries the direction and the script. Reading them from `params`
-  // as well would be two sources for one fact, and the loser would be silent.
-  if (params->direction != ZTYPESET_DIRECTION_AUTO || params->script != 0u) {
-    return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  }
-  if (!paramsAreUsable(params)) return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  if (paragraph->length > (size_t)INT_MAX) {
-    return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  }
-  // A run this paragraph produced is inside it and on character boundaries by
-  // construction; one a caller built by hand is not.
-  if (!rangeIsUsable(paragraph->text, paragraph->length, paragraph->encoding,
-                     run->offset, run->length)) {
-    return ZTYPESET_RESULT_INVALID_ARGUMENT;
-  }
-
-  // Not validated, and that is the point of this entry point: the paragraph
-  // copied and validated this text when it was created, and owns it, so
-  // nothing can have changed it since.
-  return shapeInto(shaper, face, paragraph->text, paragraph->length,
-                   paragraph->encoding, run->offset, run->length,
-                   (run->level % 2u == 0u) ? ZTYPESET_DIRECTION_LTR
-                                           : ZTYPESET_DIRECTION_RTL,
-                   run->script, params);
+ZtypesetResult ztypesetShaperShapeWellFormed(
+    ZtypesetShaper* shaper, ZtypesetFace* face, const void* text, size_t length,
+    ZtypesetEncoding encoding, size_t run_offset, size_t run_length,
+    const ZtypesetShapeParams* params) {
+  return shapeChecked(shaper, face, text, length, encoding, run_offset,
+                      run_length, params, true);
 }
 
 size_t ztypesetShaperGlyphCount(const ZtypesetShaper* shaper) {
@@ -517,24 +495,7 @@ void ztypesetWarmup(void) {
   // So this function is not a convenience. It is the only way a host that
   // audits its heap gets a balanced one, and tests/c_smoke.c is where that is
   // proved: it calls this first and then counts every byte in and out through
-  // a plain-C allocator. Delete the call and it reports blocks leaked, which
-  // ci/check-guards.sh plants to keep the claim honest.
-  //
-  // How MANY blocks is deliberately not written here. It was, for a while --
-  // "4 blocks and 500 bytes", measured once and then left alone while
-  // HarfBuzz was re-vendored underneath it, at which point it read 6 and 550
-  // and the comment was simply wrong. The count is HarfBuzz's, not ztypeset's:
-  // it is however many singletons that version of that library happens to
-  // allocate, on that platform, and it moves whenever any of the three does.
-  // Nothing recomputes it, so nothing may assert it. What is invariant is
-  // that the blocks are still live at shutdown, and that is exactly what the
-  // guard case matches on.
-  //
-  // The Zig suite does NOT prove it, and used to be cited as if it did. Its
-  // fixture shapes a throwaway run to reach the two singletons warm-up cannot
-  // touch, and that run populates these four as a side effect -- so removing
-  // the warm-up call there leaves the suite green. One process, one first
-  // touch: whichever code path gets there first is the one that pays.
+  // a plain-C allocator. Delete the call and it reports blocks leaked.
   //
   // Touching them here lets a host populate them BEFORE installing a tracking
   // allocator, so what that allocator then sees is ztypeset's actual working
@@ -578,30 +539,4 @@ void ztypesetWarmup(void) {
     hb_ot_font_set_funcs(probe);
     hb_font_destroy(probe);
   }
-
-  // SheenBidi's allocator object is likewise created once and kept for the
-  // life of the process. It is allocated before ztypeset's seam is live -- by
-  // SheenBidi's own default allocator, i.e. malloc -- so it never reaches a
-  // host allocator at all; installing it here simply makes when that happens
-  // predictable rather than dependent on the first paragraph.
-  (void)ztypesetInstallSheenbidiAllocator();
-
-  // libunibreak's three initialisers, which ztypeset had never called.
-  //
-  // In 7.0.0 all three are empty -- linebreak.c:353, wordbreak.c:63 and
-  // graphemebreak.c:73 are `{ }` -- so calling them allocates nothing, costs
-  // nothing and changes no result today. That is exactly why the omission was
-  // invisible, and exactly why it is worth fixing rather than documenting: the
-  // headers declare them as the entry points to call before set_*breaks_*,
-  // upstream is free to give them a body in any release, and ztypeset
-  // re-vendors. A version that started interning a table in init_linebreak
-  // would have charged that allocation to whichever host allocator happened to
-  // be installed at the first paragraph -- the same defect the five HarfBuzz
-  // calls above exist to prevent, arriving silently on a routine re-vendor.
-  //
-  // Called here rather than at each use site because that is what warm-up is:
-  // the one place a process pays its one-time costs on purpose.
-  init_linebreak();
-  init_wordbreak();
-  init_graphemebreak();
 }

@@ -15,11 +15,8 @@
 // test could have gone red; the read was one past the end for any caller that
 // ever passed the end, and the contract said nothing either way.
 //
-// This binary compiles the ffi/*.c units into itself rather than linking
-// libztypeset, because these symbols are deliberately not exported: a shared
-// build hides them behind -fvisibility=hidden and an MSVC DLL never declares
-// them, so a test that linked the library would run in the static arm alone
-// -- which is the arm where the ABI matters least.
+// This binary compiles the ffi/*.c units into itself: these symbols are not in
+// ztypeset.h.
 //===----------------------------------------------------------------------===//
 
 #include <fenv.h>
@@ -163,8 +160,7 @@ static void splitsCharacterIsBounded(void) {
 // branch. Optimised, LLVM makes it branchless -- the multiply and the
 // conversion run unconditionally and a csel picks between the two answers --
 // so a REFUSED NaN is converted too and the flag stops separating them. The
-// probe is therefore taken in an unoptimised build alone, which is the build
-// ci/check-guards.sh runs. The x86 arms need none of it: cvttss2si answers a
+// probe is therefore taken in an unoptimised build alone. The x86 arms need none of it: cvttss2si answers a
 // NaN with INT_MIN, so there the returned value is the whole story.
 //===----------------------------------------------------------------------===//
 

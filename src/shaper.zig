@@ -6,7 +6,7 @@ const span = @import("span.zig");
 const types = @import("types.zig");
 const text_mod = @import("text.zig");
 const face_mod = @import("face.zig");
-const bidi_mod = @import("bidi.zig");
+const Paragraph = @import("paragraph.zig").Paragraph;
 
 /// What to shape and how.
 ///
@@ -72,7 +72,7 @@ pub const Shaper = struct {
     /// Shapes one run with one face, one direction and one script.
     ///
     /// This does not itemise: split mixed-direction or mixed-script text with
-    /// `bidi.Paragraph` first and call this once per run.
+    /// `Paragraph` first and call this once per run.
     ///
     /// `text` is a slice of `u8`, `u16` or `u32`, and its element type is
     /// what says which encoding it is in. It is rejected with `InvalidText`
@@ -155,16 +155,23 @@ pub const Shaper = struct {
     pub fn shapeRun(
         self: Shaper,
         target: face_mod.Face,
-        paragraph: bidi_mod.Paragraph,
+        paragraph: *const Paragraph,
         run: types.ShapingRun,
         params: Params,
     ) err.Error![]const types.Glyph {
-        const c_params = params.toC();
-        try err.check(c.ztypesetShaperShapeRun(
+        if (params.direction != .auto or params.script != 0) return error.InvalidArgument;
+        const view = text_mod.viewOf(paragraph.text());
+        var c_params = params.toC();
+        c_params.direction = if (run.level % 2 == 0) .ltr else .rtl;
+        c_params.script = run.script;
+        try err.check(c.ztypesetShaperShapeWellFormed(
             self.handle,
             target.handle,
-            paragraph.handle,
-            &run,
+            view.ptr,
+            view.len,
+            view.encoding,
+            run.offset,
+            run.length,
             &c_params,
         ));
         return self.glyphs();

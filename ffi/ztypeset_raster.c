@@ -576,10 +576,8 @@ ZtypesetResult ztypesetFaceRenderGlyph(ZtypesetFace* face, uint32_t glyph_id,
   // num_grays is accepted as either 255 or 256, because FreeType disagrees
   // with itself: the glyph slot is set up with 256 (base/ftobjs.c:537) and the
   // SDF renderer overwrites it with 255 (sdf/ftsdfrend.c:316, :539). Both
-  // produce one
-  // byte per pixel over the full 0..255 range, so the difference is a
-  // bookkeeping inconsistency upstream rather than a format difference --
-  // recorded in UPSTREAM.md. Demanding 256 rejects every SDF glyph, which is
+  // produce one byte per pixel over the full 0..255 range, so the difference is a
+  // bookkeeping inconsistency upstream rather than a format difference. Demanding 256 rejects every SDF glyph, which is
   // how this was found.
   if (slot->bitmap.width != 0u && slot->bitmap.rows != 0u) {
     const int gray_levels = (int)slot->bitmap.num_grays;

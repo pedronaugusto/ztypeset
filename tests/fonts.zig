@@ -3,9 +3,8 @@
 //!
 //! All four are Noto, licensed under the SIL Open Font License 1.1. Their
 //! provenance, the exact source URL and a SHA-256 for each are recorded in
-//! `fonts/PROVENANCE.md`, and `ci/verify-vendor.sh` checks those hashes -- the
-//! golden shaping results in the suite are only meaningful against these exact
-//! bytes.
+//! `fonts/PROVENANCE.md`: the golden shaping results in the suite are only
+//! meaningful against these exact bytes.
 //!
 //! Each is here for a reason:
 //!

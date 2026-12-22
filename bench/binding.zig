@@ -38,7 +38,7 @@ const Context = struct {
     fn shapeRun(c: *Context, n: u64) error{Failed}!void {
         var glyphs: usize = 0;
         const run: ztypeset.ShapingRun = .{ .offset = 0, .length = sentence.len, .script = ztypeset.tag("Latn"), .level = 0 };
-        for (0..n) |_| glyphs += (c.shaper.shapeRun(c.face, c.paragraph, run, .{}) catch return error.Failed).len;
+        for (0..n) |_| glyphs += (c.shaper.shapeRun(c.face, &c.paragraph, run, .{}) catch return error.Failed).len;
         std.mem.doNotOptimizeAway(glyphs);
     }
 
@@ -59,11 +59,11 @@ const Context = struct {
     }
 
     fn analyse(c: *Context, n: u64) error{Failed}!void {
-        for (0..n) |_| (ztypeset.Paragraph.init(c.long, .{}) catch return error.Failed).deinit();
+        for (0..n) |_| (ztypeset.Paragraph.init(std.heap.smp_allocator, c.long, .{}) catch return error.Failed).deinit();
     }
 
     fn analyseUnsegmented(c: *Context, n: u64) error{Failed}!void {
-        for (0..n) |_| (ztypeset.Paragraph.init(c.long, .{ .segmentation = 0 }) catch return error.Failed).deinit();
+        for (0..n) |_| (ztypeset.Paragraph.init(std.heap.smp_allocator, c.long, .{ .segmentation = .none }) catch return error.Failed).deinit();
     }
 };
 
@@ -84,7 +84,7 @@ pub fn main(init: std.process.Init) !void {
     defer face.deinit();
     const shaper = try ztypeset.Shaper.init();
     defer shaper.deinit();
-    const paragraph = try ztypeset.Paragraph.init(long, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.heap.smp_allocator, long, .{});
     defer paragraph.deinit();
     if (baseline.ztypeset_baseline_open(fonts.latin, fonts.latin.len, ppem) != 0) return error.Baseline;
     defer baseline.ztypeset_baseline_close();

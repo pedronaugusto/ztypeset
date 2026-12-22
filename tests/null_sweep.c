@@ -16,7 +16,7 @@
 // not a scenario: c_smoke drives the library the way a consumer would, this
 // one drives it the way nobody should.
 //
-// STAYING COMPLETE: ci/api-surface.sh --sweep fails if ffi/ztypeset.h declares
+// STAYING COMPLETE: ci/coverage.zig fails if ffi/ztypeset.h declares
 // an entry point this file never names. Adding a function to the header without
 // adding it here is a build-visible omission rather than a silent hole.
 //===----------------------------------------------------------------------===//
@@ -65,8 +65,6 @@ int main(int argc, char** argv) {
   ztypesetFontDestroy(NULL);
   ztypesetFaceDestroy(NULL);
   ztypesetShaperDestroy(NULL);
-  ztypesetParagraphDestroy(NULL);
-  ztypesetLineDestroy(NULL);
 
   //--------------------------------------------------------------------------
   // Free functions, which have no handle to be NULL but do have out-params.
@@ -75,8 +73,6 @@ int main(int argc, char** argv) {
   (void)ztypesetVersion();
   (void)ztypesetFreetypeVersion();
   (void)ztypesetHarfbuzzVersion();
-  (void)ztypesetSheenbidiVersion();
-  (void)ztypesetUnibreakVersion();
   CHECK(ztypesetResultName(ZTYPESET_RESULT_OK) != NULL, "result name was NULL");
   CHECK(ztypesetLastErrorDetail() != NULL, "error detail was NULL");
   // NULL is not an error here: it is the documented way to put the default
@@ -250,59 +246,15 @@ int main(int argc, char** argv) {
   memset(&params, 0, sizeof(params));
   REFUSES(ztypesetShaperShape(NULL, NULL, "x", 1, ZTYPESET_ENCODING_UTF8, 0, 1,
                            &params));
-  ZtypesetShapingRun null_run;
-  memset(&null_run, 0, sizeof(null_run));
-  REFUSES(ztypesetShaperShapeRun(NULL, NULL, NULL, &null_run, &params));
+  REFUSES(ztypesetShaperShapeWellFormed(NULL, NULL, "x", 1,
+                                        ZTYPESET_ENCODING_UTF8, 0, 1,
+                                        &params));
   CHECK(ztypesetShaperGlyphCount(NULL) == 0u, "glyph count of NULL shaper");
   CHECK(ztypesetShaperGlyphs(NULL) == NULL, "glyphs of NULL shaper");
   CHECK(ztypesetShaperDirection(NULL) == ZTYPESET_DIRECTION_AUTO,
         "direction of NULL shaper");
   REFUSES(ztypesetShaperExtents(NULL, NULL, &extents));
   REFUSES_OUT(ztypesetShaperExtents(NULL, NULL, NULL));
-
-  //--------------------------------------------------------------------------
-  // Paragraphs and lines.
-  //--------------------------------------------------------------------------
-  ZtypesetParagraph* paragraph = NULL;
-  REFUSES_OUT(ztypesetParagraphCreate("x", 1, ZTYPESET_ENCODING_UTF8,
-                                   ZTYPESET_BASE_DIRECTION_AUTO,
-                                   ZTYPESET_SEGMENTATION_ALL, NULL));
-  CHECK(ztypesetParagraphLength(NULL) == 0u, "length of NULL paragraph");
-  CHECK(ztypesetParagraphSegmentation(NULL) == ZTYPESET_SEGMENTATION_NONE,
-        "segmentation of NULL paragraph");
-  CHECK(ztypesetParagraphEncoding(NULL) == ZTYPESET_ENCODING_UTF8,
-        "encoding of NULL paragraph");
-  CHECK(ztypesetParagraphBaseLevel(NULL) == 0u, "base level of NULL paragraph");
-  CHECK(ztypesetParagraphLevels(NULL) == NULL, "levels of NULL paragraph");
-  CHECK(ztypesetParagraphVisualRunCount(NULL) == 0u,
-        "visual run count of NULL");
-  CHECK(ztypesetParagraphVisualRuns(NULL) == NULL, "visual runs of NULL");
-  CHECK(ztypesetParagraphScriptRunCount(NULL) == 0u,
-        "script run count of NULL");
-  CHECK(ztypesetParagraphScriptRuns(NULL) == NULL, "script runs of NULL");
-  CHECK(ztypesetParagraphShapingRunCount(NULL) == 0u,
-        "shaping run count of NULL");
-  CHECK(ztypesetParagraphShapingRuns(NULL) == NULL, "shaping runs of NULL");
-  CHECK(ztypesetParagraphLineBreaks(NULL) == NULL, "line breaks of NULL");
-  CHECK(ztypesetParagraphGraphemeBreaks(NULL) == NULL,
-        "grapheme breaks of NULL");
-  CHECK(ztypesetParagraphWordBreaks(NULL) == NULL, "word breaks of NULL");
-  CHECK(ztypesetParagraphNextGrapheme(NULL, 0) == 0u, "next grapheme of NULL");
-  CHECK(ztypesetParagraphPreviousGrapheme(NULL, 0) == 0u,
-        "prev grapheme of NULL");
-
-  ZtypesetLine* line = NULL;
-  REFUSES(ztypesetLineCreate(NULL, 0, 0, &line));
-  CHECK(line == NULL, "a refused line create wrote a handle");
-  REFUSES_OUT(ztypesetLineCreate(NULL, 0, 0, NULL));
-  CHECK(ztypesetLineOffset(NULL) == 0u, "offset of NULL line");
-  CHECK(ztypesetLineLength(NULL) == 0u, "length of NULL line");
-  CHECK(ztypesetLineVisualRunCount(NULL) == 0u,
-        "visual run count of NULL line");
-  CHECK(ztypesetLineVisualRuns(NULL) == NULL, "visual runs of NULL line");
-  CHECK(ztypesetLineShapingRunCount(NULL) == 0u,
-        "shaping run count of NULL line");
-  CHECK(ztypesetLineShapingRuns(NULL) == NULL, "shaping runs of NULL line");
 
   //--------------------------------------------------------------------------
   // The other half: real handles, NULL out-parameters. A host whose allocation
@@ -369,22 +321,16 @@ int main(int argc, char** argv) {
   REFUSES(ztypesetShaperShape(shaper, face, NULL, 1, ZTYPESET_ENCODING_UTF8, 0,
           1,
                            &params));
-  REFUSES(ztypesetShaperShapeRun(shaper, face, NULL, &null_run, &params));
-  REFUSES(ztypesetShaperShapeRun(shaper, NULL, NULL, &null_run, &params));
-  REFUSES(ztypesetShaperShapeRun(shaper, face, NULL, NULL, &params));
-  REFUSES(ztypesetShaperShapeRun(shaper, face, NULL, &null_run, NULL));
+  REFUSES(ztypesetShaperShapeWellFormed(shaper, NULL, "x", 1,
+                                        ZTYPESET_ENCODING_UTF8, 0, 1,
+                                        &params));
+  REFUSES(ztypesetShaperShapeWellFormed(shaper, face, NULL, 1,
+                                        ZTYPESET_ENCODING_UTF8, 0, 1,
+                                        &params));
+  REFUSES(ztypesetShaperShapeWellFormed(shaper, face, "x", 1,
+                                        ZTYPESET_ENCODING_UTF8, 0, 1, NULL));
   REFUSES_OUT(ztypesetShaperExtents(shaper, face, NULL));
 
-  if (ztypesetParagraphCreate("abc", 3, ZTYPESET_ENCODING_UTF8,
-                           ZTYPESET_BASE_DIRECTION_AUTO,
-    ZTYPESET_SEGMENTATION_ALL,
-                           &paragraph) != ZTYPESET_RESULT_OK) {
-    printf("  FAIL could not create a paragraph\n");
-    return 1;
-  }
-  REFUSES_OUT(ztypesetLineCreate(paragraph, 0, 3, NULL));
-
-  ztypesetParagraphDestroy(paragraph);
   ztypesetShaperDestroy(shaper);
   ztypesetFaceDestroy(face);
   ztypesetFontDestroy(font);

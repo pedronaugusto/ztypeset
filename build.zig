@@ -171,61 +171,11 @@ const harfbuzz_public_headers = [_][]const u8{
     "hb.h",
 };
 
-/// libunibreak. Five of its tables are included by the unit that reads them.
-const libunibreak_sources = [_][]const u8{
-    "src/eastasianwidthdef.c",
-    "src/emojidef.c",
-    "src/graphemebreak.c",
-    "src/linebreak.c",
-    "src/linebreakdata.c",
-    "src/linebreakdef.c",
-    "src/unibreakbase.c",
-    "src/unibreakdef.c",
-    "src/wordbreak.c",
-};
-
-/// SheenBidi, without its unity wrapper.
-const sheenbidi_sources = [_][]const u8{
-    "Source/API/SBAlgorithm.c",
-    "Source/API/SBAllocator.c",
-    "Source/API/SBAttributeList.c",
-    "Source/API/SBAttributeRegistry.c",
-    "Source/API/SBBase.c",
-    "Source/API/SBCodepoint.c",
-    "Source/API/SBCodepointSequence.c",
-    "Source/API/SBLine.c",
-    "Source/API/SBLog.c",
-    "Source/API/SBMirrorLocator.c",
-    "Source/API/SBParagraph.c",
-    "Source/API/SBScriptLocator.c",
-    "Source/API/SBText.c",
-    "Source/API/SBTextConfig.c",
-    "Source/API/SBTextIterators.c",
-    "Source/Core/List.c",
-    "Source/Core/Memory.c",
-    "Source/Core/Object.c",
-    "Source/Core/Once.c",
-    "Source/Data/BidiTypeLookup.c",
-    "Source/Data/GeneralCategoryLookup.c",
-    "Source/Data/PairingLookup.c",
-    "Source/Data/ScriptLookup.c",
-    "Source/Script/ScriptStack.c",
-    "Source/Text/AttributeDictionary.c",
-    "Source/Text/AttributeManager.c",
-    "Source/UBA/BidiChain.c",
-    "Source/UBA/BracketQueue.c",
-    "Source/UBA/IsolatingRun.c",
-    "Source/UBA/LevelRun.c",
-    "Source/UBA/RunQueue.c",
-    "Source/UBA/StatusStack.c",
-};
-
 /// The C boundary, one translation unit per concern.
 const ztypeset_sources = [_][]const u8{
     "ffi/ztypeset_core.c",
     "ffi/ztypeset_face.c",
     "ffi/ztypeset_shape.c",
-    "ffi/ztypeset_bidi.c",
     "ffi/ztypeset_raster.c",
     "ffi/ztypeset_abi.c",
 };
@@ -296,8 +246,17 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .imports = &moduleImports(b, target, optimize),
     });
     module.linkLibrary(libraries.ztypeset);
+}
+
+/// What the sources under `src/` import by name.
+fn moduleImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) [2]std.Build.Module.Import {
+    return .{
+        .{ .name = "aegis", .module = b.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
+        .{ .name = "xenoglyph", .module = b.dependency("xenoglyph", .{ .target = target, .optimize = optimize }).module("xenoglyph") },
+    };
 }
 
 /// The C libraries of one configuration.
@@ -305,8 +264,6 @@ const Libraries = struct {
     ztypeset: *Compile,
     freetype: *Compile,
     harfbuzz: *Compile,
-    sheenbidi: *Compile,
-    unibreak: *Compile,
 
     /// `sanitize` is `.off` in what ships: Zig's C sanitizer calls into a
     /// runtime linked only into a compilation that is itself sanitized.
@@ -315,16 +272,14 @@ const Libraries = struct {
         const c: Configuration = .{ .b = b, .target = target, .optimize = optimize, .sanitize = sanitize, .upstreams = upstreams };
         const freetype = c.freetype();
         const harfbuzz = c.harfbuzz(freetype);
-        const sheenbidi = c.sheenbidi();
-        const unibreak = c.unibreak();
         const lib = c.library("ztypeset");
-        c.addBoundary(lib.root_module, &.{ freetype, harfbuzz, sheenbidi, unibreak });
+        c.addBoundary(lib.root_module, &.{ freetype, harfbuzz });
         lib.installHeader(b.path("ffi/ztypeset.h"), "ztypeset.h");
-        return .{ .ztypeset = lib, .freetype = freetype, .harfbuzz = harfbuzz, .sheenbidi = sheenbidi, .unibreak = unibreak };
+        return .{ .ztypeset = lib, .freetype = freetype, .harfbuzz = harfbuzz };
     }
 
-    fn all(l: Libraries) [5]*Compile {
-        return .{ l.ztypeset, l.freetype, l.harfbuzz, l.sheenbidi, l.unibreak };
+    fn all(l: Libraries) [3]*Compile {
+        return .{ l.ztypeset, l.freetype, l.harfbuzz };
     }
 };
 
@@ -332,15 +287,11 @@ const Libraries = struct {
 const Upstreams = struct {
     freetype: LazyPath,
     harfbuzz: LazyPath,
-    sheenbidi: LazyPath,
-    unibreak: LazyPath,
 
     fn of(b: *std.Build) Upstreams {
         return .{
             .freetype = b.path("libs/freetype"),
             .harfbuzz = b.path("libs/harfbuzz/src"),
-            .sheenbidi = b.path("libs/sheenbidi"),
-            .unibreak = b.path("libs/libunibreak"),
         };
     }
 };
@@ -398,27 +349,6 @@ const Configuration = struct {
         return lib;
     }
 
-    fn sheenbidi(c: Configuration) *Compile {
-        const b = c.b;
-        const lib = c.library("sheenbidi");
-        lib.root_module.addIncludePath(c.upstreams.sheenbidi.path(b, "Headers"));
-        lib.root_module.addIncludePath(c.upstreams.sheenbidi.path(b, "Source"));
-        lib.root_module.addCSourceFiles(.{ .root = c.upstreams.sheenbidi, .files = &sheenbidi_sources, .flags = &.{"-std=c99"} });
-        lib.installHeadersDirectory(c.upstreams.sheenbidi.path(b, "Headers"), "", .{ .include_extensions = &.{".h"} });
-        return lib;
-    }
-
-    fn unibreak(c: Configuration) *Compile {
-        const b = c.b;
-        const lib = c.library("unibreak");
-        lib.root_module.addIncludePath(c.upstreams.unibreak.path(b, "src"));
-        lib.root_module.addCSourceFiles(.{ .root = c.upstreams.unibreak, .files = &libunibreak_sources, .flags = &.{"-std=c99"} });
-        lib.installHeadersDirectory(c.upstreams.unibreak.path(b, "src"), "", .{
-            .include_extensions = &.{ "linebreak.h", "graphemebreak.h", "wordbreak.h", "unibreakbase.h" },
-        });
-        return lib;
-    }
-
     /// Compiles the package's own C into `module`, over `upstreams`.
     fn addBoundary(c: Configuration, module: *std.Build.Module, upstream_libs: []const *Compile) void {
         const b = c.b;
@@ -426,8 +356,6 @@ const Configuration = struct {
         module.addIncludePath(b.path("ffi"));
         module.addIncludePath(c.upstreams.freetype.path(b, "include"));
         module.addIncludePath(c.upstreams.harfbuzz);
-        module.addIncludePath(c.upstreams.sheenbidi.path(b, "Headers"));
-        module.addIncludePath(c.upstreams.unibreak.path(b, "src"));
         module.addCSourceFiles(.{ .root = b.path(""), .files = &ztypeset_sources, .flags = &(c_base ++ freetype_defines ++ warnings) });
         for (upstream_libs) |lib| module.linkLibrary(lib);
     }
@@ -501,8 +429,6 @@ const Suite = struct {
             .ztypeset = s.package.artifact("ztypeset"),
             .freetype = s.package.artifact("freetype"),
             .harfbuzz = s.package.artifact("harfbuzz"),
-            .sheenbidi = s.package.artifact("sheenbidi"),
-            .unibreak = s.package.artifact("unibreak"),
         };
         const suffix = if (sanitized) "-ubsan" else "";
 
@@ -523,6 +449,7 @@ const Suite = struct {
                 },
             }),
         });
+        for (moduleImports(s.p, s.target, s.optimize)) |import| tests.root_module.addImport(import.name, import.module);
         tests.root_module.linkLibrary(libraries.ztypeset);
         // Zig bundles the sanitizer's runtime by itself only in Debug.
         tests.bundle_ubsan_rt = sanitized;
@@ -551,7 +478,7 @@ const Suite = struct {
         });
         internal.bundle_ubsan_rt = sanitized;
         const c: Configuration = .{ .b = s.p, .target = s.target, .optimize = s.optimize, .sanitize = sanitize, .upstreams = .of(s.p) };
-        c.addBoundary(internal.root_module, &.{ libraries.freetype, libraries.harfbuzz, libraries.sheenbidi, libraries.unibreak });
+        c.addBoundary(internal.root_module, &.{ libraries.freetype, libraries.harfbuzz });
         internal.root_module.addCSourceFile(.{ .file = s.p.path("tests/c_internal.c"), .flags = &(c_base ++ freetype_defines ++ warnings) });
         _ = s.runC(internal);
     }

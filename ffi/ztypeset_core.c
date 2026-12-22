@@ -5,8 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include <SheenBidi/SBAllocator.h>
-
 #include <stdatomic.h>
 
 #include "ztypeset_internal.h"
@@ -14,10 +12,9 @@
 //===----------------------------------------------------------------------===//
 // The allocator registry
 //
-// A block must be freed through the allocator that made it. FreeType,
-// HarfBuzz and SheenBidi all free with a bare pointer and none of them
-// remembers where a block came from, so the only place that knowledge can
-// live is ztypeset.
+// A block must be freed through the allocator that made it. FreeType and
+// HarfBuzz both free with a bare pointer and neither remembers where a block
+// came from, so the only place that knowledge can live is ztypeset.
 //
 // It could be a rule in a comment. It was, and the comment was not true:
 // HarfBuzz's seam is compile-time and therefore process-wide, so an
@@ -167,7 +164,7 @@ ZtypesetResult ztypesetSetAllocator(const ZtypesetAllocator* alloc) {
 //===----------------------------------------------------------------------===//
 // Block header
 //
-// FreeType, HarfBuzz and SheenBidi all free with a bare pointer. Recording the
+// FreeType and HarfBuzz both free with a bare pointer. Recording the
 // allocation ahead of the payload is what lets ztypeset hand a size and
 // alignment back to the host -- see the allocator section of ztypeset.h for why
 // that is worth the sixteen bytes -- and it is where the allocator index lives,
@@ -215,8 +212,7 @@ static bool headerIsPlausible(const ZtypesetBlockHeader* header) {
 /// Reaching this is a defect in ztypeset, not in a host: since every free is
 /// ROUTED through the block's own allocator, a host cannot cause it by
 /// swapping allocators. What it catches is ztypeset allocating a block from one
-/// place and releasing it from another -- the mutation ci/check-guards.sh
-/// plants to prove this is live.
+/// place and releasing it from another.
 static void ztypesetAllocatorFatal(const char* why, const void* block,
                                 unsigned long recorded, unsigned long asked) {
   fprintf(stderr,
@@ -257,13 +253,6 @@ static ZtypesetBlockHeader* headerOf(void* payload) {
                             sizeof(ZtypesetBlockHeader));
 }
 
-/// Payload bytes of a live block -- what the caller asked for, rounded up to
-/// at least one. Used by the SheenBidi seam to find the tail a grow added.
-static size_t ztypesetBlockSize(void* payload) {
-  const ZtypesetBlockHeader* header = headerOf(payload);
-  return header->total_size - prefixSize(header->backing_alignment);
-}
-
 /// The header of a live block, with both checks already made: the header has
 /// to be plausible, and if the caller named an allocator it has to be the one
 /// on record.
@@ -286,7 +275,7 @@ static ZtypesetBlockHeader* checkedHeaderOf(void* block,
 
 void* ztypesetAllocFrom(ZtypesetAllocatorId id, size_t size, size_t alignment) {
   if (alignment == 0u || (alignment & (alignment - 1u)) != 0u) return NULL;
-  // Nothing in ztypeset, FreeType, HarfBuzz or SheenBidi asks for more than
+  // Nothing in ztypeset, FreeType or HarfBuzz asks for more than
   // malloc's guarantee, and a host allocator is only ever promised that much.
   // Refusing here means an over-aligned request can never be served
   // under-aligned by the default allocator -- it fails visibly instead.
@@ -393,8 +382,7 @@ void* ztypesetReallocFrom(ZtypesetAllocatorId id, void* block, size_t new_size,
 //===----------------------------------------------------------------------===//
 // The same, for memory that belongs to the process rather than to one object.
 //
-// Shaper and paragraph handles, and every allocation HarfBuzz and SheenBidi
-// make, because neither of those can be told to use anything narrower. A new
+// Shaper handles, and every allocation HarfBuzz makes, because neither of those can be told to use anything narrower. A new
 // block comes from whatever is installed now; an existing one is grown and
 // freed through the entry it recorded, whatever is installed now.
 //===----------------------------------------------------------------------===//
@@ -492,131 +480,6 @@ void* ztypeset_hb_realloc(void* block, size_t size) {
 void ztypeset_hb_free(void* block) { ztypesetFree(block); }
 
 //===----------------------------------------------------------------------===//
-// SheenBidi's seam
-//===----------------------------------------------------------------------===//
-
-/// Zeroed, and that is load-bearing rather than defensive.
-///
-/// SheenBidi 3.0.0's object model reads a field it has not written, on its own
-/// allocation-failure path: Core/Object.c ObjectCreate hands out a raw block,
-/// API/SBParagraph.c AllocateParagraph fills in `fixedLevels` and nothing
-/// else, and when ResolveParagraph then fails CreateParagraph calls
-/// ObjectRelease -- whose finalizer reads `paragraph->_algorithm` and releases
-/// whatever happened to be in those eight bytes.
-///
-/// Measured on this tree, not inferred: with malloc's leftovers the C smoke
-/// test segfaulted 11 times in 600 runs, always at the same injection budget
-/// -- the one point where the paragraph object is allocated and the resolve
-/// after it is refused. Filling every SheenBidi block with 0xCD made that
-/// 60 out of 60; zeroing made it 0 out of 400.
-///
-/// ztypeset may not patch a vendored upstream (see UPSTREAM.md), and there is
-/// no route to that failure path that does not go through this function, so the
-/// containment belongs here: SheenBidi never sees a byte ztypeset has not
-/// written. tests/c_smoke.c's poisoning arm holds it -- remove the memset and
-/// that arm dies every run rather than one run in fifty.
-static void* sbAllocateBlock(SBUInteger size, void* info) {
-  (void)info;
-  void* block = ztypesetAlloc((size_t)size, ZTYPESET_DEFAULT_ALIGN);
-  if (block != NULL) memset(block, 0, (size_t)size);
-  return block;
-}
-
-/// The grown tail gets the same treatment, for the same reason: a block that
-/// SheenBidi has already used is fully initialised as far as it wrote, and
-/// everything past that is fresh memory it may read before writing.
-static void* sbReallocateBlock(void* pointer, SBUInteger new_size, void* info) {
-  (void)info;
-  const size_t old_payload = pointer == NULL ? 0u : ztypesetBlockSize(pointer);
-  void* block = ztypesetRealloc(pointer, (size_t)new_size,
-                                ZTYPESET_DEFAULT_ALIGN);
-  if (block != NULL && (size_t)new_size > old_payload) {
-    memset((unsigned char*)block + old_payload, 0,
-           (size_t)new_size - old_payload);
-  }
-  return block;
-}
-
-static void sbDeallocateBlock(void* pointer, void* info) {
-  (void)info;
-  ztypesetFree(pointer);
-}
-
-/// Created once and kept for the life of the process.
-///
-/// SBAllocatorSetDefault stores the pointer without retaining it, so ztypeset
-/// has to hold the reference. One instance is enough for any number of
-/// ztypesetSetAllocator calls, because the three functions above dispatch
-/// through whichever allocator is installed at the time rather than capturing
-/// one.
-static SBAllocatorRef g_sb_allocator = NULL;
-
-/// What makes "once" true when several threads ask at the same instant.
-///
-///   0 -- nobody has tried, or a try ran out of memory
-///   1 -- one thread is inside SBAllocatorCreate
-///   2 -- installed; g_sb_allocator is safe to read
-///
-/// g_sb_allocator is written before the state moves to 2 and never again, so
-/// the release/acquire pair on the state is what publishes it. A plain
-/// check-then-set stood here, and the paragraph and shaping paths both reach
-/// it -- on threads the header explicitly invites, since a ZtypesetLibrary per
-/// thread is what it asks for.
-static _Atomic int g_sb_install_state = 0;
-
-ZtypesetResult ztypesetInstallSheenbidiAllocator(void) {
-  if (atomic_load_explicit(&g_sb_install_state, memory_order_acquire) == 2) {
-    return ZTYPESET_RESULT_OK;
-  }
-
-  int idle = 0;
-  if (!atomic_compare_exchange_strong_explicit(&g_sb_install_state, &idle, 1,
-                                               memory_order_acq_rel,
-                                               memory_order_acquire)) {
-    // Another thread got there first. Wait for it rather than installing a
-    // second allocator: the hazard is not the duplicate object, it is
-    // SBAllocatorSetDefault -- a process-wide store SheenBidi reads without
-    // synchronisation, from calls already in flight. Two of those racing is
-    // what a check-then-set allows.
-    //
-    // The wait is bounded by one SBAllocatorCreate, which is one small
-    // allocation, and every caller here is about to do far more work than
-    // that. It happens at most once per process.
-    while (atomic_load_explicit(&g_sb_install_state, memory_order_acquire) ==
-           1) {
-    }
-    return atomic_load_explicit(&g_sb_install_state, memory_order_acquire) == 2
-               ? ZTYPESET_RESULT_OK
-               : ZTYPESET_RESULT_OUT_OF_MEMORY;
-  }
-
-  SBAllocatorProtocol protocol;
-  memset(&protocol, 0, sizeof(protocol));
-  protocol.allocateBlock = sbAllocateBlock;
-  protocol.reallocateBlock = sbReallocateBlock;
-  protocol.deallocateBlock = sbDeallocateBlock;
-  // allocateScratch and resetScratch stay NULL: SheenBidi then serves scratch
-  // out of allocateBlock, which keeps every byte visible to the host's
-  // accounting. A host wanting a thread-local scratch pool can still have one
-  // by making its own allocator do that.
-
-  SBAllocatorRef made = SBAllocatorCreate(&protocol, NULL);
-  if (made == NULL) {
-    // Back to 0, so a later call may try again: an allocation that failed
-    // once under pressure is not a permanent property of the process, and a
-    // state machine that latched on failure would turn one bad moment into a
-    // library that can never lay out bidirectional text again.
-    atomic_store_explicit(&g_sb_install_state, 0, memory_order_release);
-    return ZTYPESET_RESULT_OUT_OF_MEMORY;
-  }
-
-  g_sb_allocator = made;
-  SBAllocatorSetDefault(made);
-  atomic_store_explicit(&g_sb_install_state, 2, memory_order_release);
-  return ZTYPESET_RESULT_OK;
-}
-
-//===----------------------------------------------------------------------===//
 // Versions
 //===----------------------------------------------------------------------===//
 
@@ -635,18 +498,6 @@ uint32_t ztypesetFreetypeVersion(void) {
 
 uint32_t ztypesetHarfbuzzVersion(void) {
   return pack(HB_VERSION_MAJOR, HB_VERSION_MINOR, HB_VERSION_MICRO);
-}
-
-uint32_t ztypesetSheenbidiVersion(void) {
-  return pack(SHEENBIDI_VERSION_MAJOR, SHEENBIDI_VERSION_MINOR,
-              SHEENBIDI_VERSION_PATCH);
-}
-
-uint32_t ztypesetUnibreakVersion(void) {
-  // libunibreak packs its version as one hex integer -- 0x0700 for 7.0 -- so
-  // unlike the other three there are no separate major/minor macros to read.
-  return pack((unsigned)((UNIBREAK_VERSION >> 8) & 0xFFu),
-              (unsigned)(UNIBREAK_VERSION & 0xFFu), 0u);
 }
 
 //===----------------------------------------------------------------------===//
@@ -673,8 +524,6 @@ const char* ztypesetResultName(ZtypesetResult result) {
       return "render failed";
     case ZTYPESET_RESULT_SHAPE_FAILED:
       return "shape failed";
-    case ZTYPESET_RESULT_BIDI_FAILED:
-      return "bidi failed";
     case ZTYPESET_RESULT_BUFFER_TOO_SMALL:
       return "buffer too small";
   }

@@ -4,9 +4,10 @@ const gantry = @import("gantry");
 
 pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "externs", .patterns = &.{"src/c.zig"} },
-    .{ .name = "vocabulary", .patterns = &.{ "src/error.zig", "src/pins.zig", "src/span.zig", "src/text.zig", "src/types.zig" } },
+    .{ .name = "vocabulary", .patterns = &.{ "src/error.zig", "src/pins.zig", "src/span.zig", "src/types.zig" } },
+    .{ .name = "text", .patterns = &.{ "src/script.zig", "src/source.zig", "src/text.zig" } },
     .{ .name = "allocator bridge", .patterns = &.{"src/memory.zig"} },
-    .{ .name = "fonts and paragraphs", .patterns = &.{ "src/bidi.zig", "src/face.zig" } },
+    .{ .name = "fonts and paragraphs", .patterns = &.{ "src/face.zig", "src/paragraph.zig" } },
     .{ .name = "shaping", .patterns = &.{"src/shaper.zig"} },
     .{ .name = "package", .patterns = &.{"src/ztypeset.zig"} },
 };
@@ -23,6 +24,7 @@ pub const references: []const gantry.rules.ReferenceRule = &.{
         "shakedown",
         "std",
         "upstream_h",
+        "xenoglyph",
         "ztypeset_h",
     } },
     .{ .name = "source siblings", .suffix = ".zig", .relative = true, .except_targets = &.{"src/**"} },

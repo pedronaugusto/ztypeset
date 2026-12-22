@@ -1,9 +1,9 @@
 //===----------------------------------------------------------------------===//
-// ztypeset -- a C ABI over FreeType, HarfBuzz, SheenBidi and libunibreak.
+// ztypeset -- a C ABI over FreeType and HarfBuzz.
 //
 // This header is the contract between the C implementation and the Zig wrapper
 // in ../src. Unlike a binding over a C++ library, it is not here because Zig
-// cannot call the upstreams -- all four expose C APIs, and build.zig installs
+// cannot call the upstreams -- both expose C APIs, and build.zig installs
 // their headers so a C or C++ host can use them directly, which for anything
 // beyond ztypeset's scope is the better choice.
 //
@@ -18,7 +18,7 @@
 //   *Create    allocates through the installed allocator; caller owns the
 //              handle and must pass it to the matching *Destroy.
 //   *Destroy   accepts NULL, and takes each non-NULL handle EXACTLY ONCE.
-//              All six, without exception; see below, because the exception
+//              All four, without exception; see below, because the exception
 //              looks like it is there and is not.
 //   accessors  return pointers that borrow from the handle and die with it,
 //              or sooner where noted.
@@ -53,7 +53,7 @@
 // poison word written into the handle before the free could be read back on the
 // second call to diagnose it -- but reading it IS the use-after-free, so the
 // check would be undefined behaviour reporting undefined behaviour, and
-// ztypeset's own sanitiser build (CI runs Debug with -Dsanitize_c=true) would
+// ztypeset's own sanitiser build (the tests run against sanitized C) would
 // be right to flag the diagnostic itself. A registry of live handles would
 // avoid the freed read at the price of process-wide mutable state on the
 // drawing path, which is the one thing the thread-safety rules above exist to
@@ -62,10 +62,7 @@
 // ownership model rather than a check bolted onto this one.
 //
 // What IS checked: every *Destroy accepts NULL, swept by tests/null_sweep.c
-// over every entry point, and ci/measurements.sh --check requires each
-// *Destroy in this header to carry the "exactly once" rule in its own
-// documentation -- because the version of this comment that claimed two
-// handles were exempt was written from reading the source, and was wrong.
+// over every entry point.
 //
 // This is deliberately NOT what FreeType does. FT_Done_Library destroys every
 // face still registered with it, so a library freed while its fonts are alive
@@ -85,29 +82,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Exported deliberately and narrowly.
- *
- * A shared ztypeset is built with -fvisibility=hidden, so the ~10 000 FreeType,
- * HarfBuzz and SheenBidi symbols linked into it stay internal. Without that,
- * loading libztypeset.so alongside a system libfreetype -- anything that pulls
-    in
- * pango, cairo or fontconfig does -- lets the two interpose on each other, and
- * one library's FT_Face ends up inside the other's functions.
- *
- * A consumer of an MSVC DLL must define ZTYPESET_SHARED before including this
- * header, so the declarations become dllimport. Everywhere else nothing is
- * needed. */
-#if defined(_MSC_VER) && defined(ZTYPESET_SHARED)
-#ifdef ZTYPESET_BUILD
-#define ZTYPESET_API __declspec(dllexport)
-#else
-#define ZTYPESET_API __declspec(dllimport)
-#endif
-#elif defined(ZTYPESET_SHARED) && (defined(__GNUC__) || defined(__clang__))
-#define ZTYPESET_API __attribute__((visibility("default")))
-#else
+/* Marks an entry point. The library is static, so it expands to nothing. */
 #define ZTYPESET_API
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -129,9 +105,7 @@ extern "C" {
 // same face, and nothing else invalidates them -- not a call on a sibling face,
 // not shaping, not measuring. Copying is what buys that; see the note on
 // ZtypesetGlyphBitmap. * A ZtypesetShaper holds scratch for one shaping call at
-// a time. Give each thread its own; they are cheap. * ZtypesetParagraph does
-// not touch FreeType at all. Once created it is immutable and may be read from
-// several threads.
+// a time. Give each thread its own; they are cheap.
 //
 // The allocator installed by ztypesetSetAllocator is process-wide (HarfBuzz's
 // seam is compile-time, so it cannot be otherwise) and must therefore be
@@ -142,7 +116,7 @@ extern "C" {
 // called before any other thread is using ztypeset -- once, at start-up, the
 // way a host installs its allocator. That restriction is theirs alone:
 // everything ztypeset keeps process-wide and writes AFTER start-up -- the face
-// generation counter and SheenBidi's one-time allocator install -- is atomic,
+// generation counter -- is atomic,
 // so the per-library rule above is the only one the drawing path imposes.
 //===----------------------------------------------------------------------===//
 
@@ -157,18 +131,11 @@ extern "C" {
 /// Version of the ztypeset binding, packed as (major<<16)|(minor<<8)|patch.
 /// Compare against the ZTYPESET_VERSION_* macros to detect a header/library
 /// skew.
-///
-/// What a bump of each position promises -- and what an ABI change is
-/// required to do -- is in CHANGELOG.md, which is also where the three homes
-/// of this number are named. ci/measurements.sh --check gates them.
 ZTYPESET_API uint32_t ztypesetVersion(void);
 
-/// Versions of the vendored upstreams, same packing. These report what was
-/// actually compiled in, not what UPSTREAM.md claims.
+/// Versions of the upstreams compiled in, same packing.
 ZTYPESET_API uint32_t ztypesetFreetypeVersion(void);
 ZTYPESET_API uint32_t ztypesetHarfbuzzVersion(void);
-ZTYPESET_API uint32_t ztypesetSheenbidiVersion(void);
-ZTYPESET_API uint32_t ztypesetUnibreakVersion(void);
 
 /// Packs four characters into an OpenType tag, big-endian as the specs write
 /// them: ZTYPESET_TAG('l','i','g','a').
@@ -189,13 +156,13 @@ typedef enum ZtypesetResult {
   /// non-finite scalar.
   ZTYPESET_RESULT_INVALID_ARGUMENT = 2,
   /// The text was not well-formed in the ZtypesetEncoding it was passed with.
-  /// Checked by ztypeset before any of it reaches HarfBuzz or SheenBidi.
+  /// Checked by ztypeset before any of it reaches HarfBuzz.
   ZTYPESET_RESULT_INVALID_TEXT = 3,
   /// FreeType refused the bytes: not a font, truncated, or structurally
   /// broken.
   ZTYPESET_RESULT_BAD_FONT = 4,
   /// A recognisable font in a format this build does not compile support for
-  /// -- WOFF, WOFF2, Type 1, bitmap-only formats. See UPSTREAM.md.
+  /// -- WOFF, WOFF2, Type 1, bitmap-only formats.
   ZTYPESET_RESULT_UNSUPPORTED = 5,
   /// The glyph index is not present in the face.
   ZTYPESET_RESULT_GLYPH_NOT_FOUND = 6,
@@ -203,10 +170,8 @@ typedef enum ZtypesetResult {
   ZTYPESET_RESULT_RENDER_FAILED = 7,
   /// HarfBuzz could not shape the run.
   ZTYPESET_RESULT_SHAPE_FAILED = 8,
-  /// SheenBidi could not analyse the paragraph.
-  ZTYPESET_RESULT_BIDI_FAILED = 9,
   /// A caller-provided output buffer was too small.
-  ZTYPESET_RESULT_BUFFER_TOO_SMALL = 10,
+  ZTYPESET_RESULT_BUFFER_TOO_SMALL = 9,
 } ZtypesetResult;
 
 /// Static, never-NULL description of a result code. Borrowed; do not free.
@@ -233,12 +198,8 @@ ZTYPESET_API const char* ztypesetLastErrorDetail(void);
 // cluster, an index into a break array -- is counted in the CODE UNITS of
 // that encoding. Bytes for UTF-8, uint16_t for UTF-16, uint32_t for UTF-32.
 //
-// All three are here because all three upstreams take all three natively:
-// SheenBidi's SBStringEncoding, libunibreak's utf8/utf16/utf32 entry point
-// per algorithm, and hb_buffer_add_utf8/utf16/utf32. Transcoding on the way
-// in would cost a copy, an allocation and a second set of offsets to map
-// back, and would be paid by every host whose strings are UTF-16 -- which is
-// every Windows, Java, C# and JavaScript host. ztypeset transcodes nothing.
+// HarfBuzz takes all three natively, and ztypeset transcodes nothing on the way
+// to it.
 //
 // Text is validated in its declared encoding before any of it reaches an
 // upstream, and malformed text is ZTYPESET_RESULT_INVALID_TEXT rather than
@@ -260,15 +221,12 @@ typedef enum ZtypesetEncoding {
 //===----------------------------------------------------------------------===//
 // Allocator seam
 //
-// Three of the four upstreams allocate; all three allow it to be redirected,
-// and all three do it differently. (libunibreak allocates nothing, so it has
-// no seam and needs none.)
+// Both upstreams allocate, both allow it to be redirected, and they do it
+// differently.
 //
 //   FreeType   an FT_MemoryRec per FT_Library. ztypeset captures the
 //              installed allocator when a ZtypesetLibrary is created, so
 //              FreeType memory is genuinely per-library rather than global.
-//   SheenBidi  a global default allocator object (its creation functions take
-//              no allocator argument).
 //   HarfBuzz   compile-time only: four macros resolved when the library is
 //              built. Necessarily process-wide.
 //
@@ -276,8 +234,8 @@ typedef enum ZtypesetEncoding {
 // That is surfaced here rather than hidden behind a per-object parameter that
 // could not be honoured.
 //
-// All three also free without a size -- FT_Free_Func, hb_free_impl and
-// SBAllocatorDeallocateBlockFunc each receive only a pointer. Rather than push
+// Both also free without a size -- FT_Free_Func and hb_free_impl each receive
+// only a pointer. Rather than push
 // that asymmetry onto every host, ztypeset records the size and alignment in a
 // header ahead of each block and hands them back on deallocate. A host with a
 // sized allocator (Zig's std.mem.Allocator, a pool, an arena with accounting)
@@ -357,10 +315,9 @@ typedef struct ZtypesetAllocator {
 ///     asks. Its seam is a compile-time pair of functions with no context
 ///     argument, so there is nothing for per-handle routing to hang on: an
 ///     hb_font_t built after a swap belongs to the new allocator, and is
-///     freed back to it. SheenBidi's seam is the same shape.
+///     freed back to it.
 ///
-/// A ZtypesetShaper, ZtypesetParagraph and ZtypesetLine own no library, so the
-/// first rule places their memory too -- with the allocator that issued the
+/// A ZtypesetShaper owns no library, so the first rule places its memory too -- with the allocator that issued the
 /// handle simply being the one installed at the time.
 ///
 /// The consequence worth stating: a host that gives each of its subsystems an
@@ -378,8 +335,8 @@ typedef struct ZtypesetAllocator {
 /// (leaking one block is recoverable; handing a pointer to a heap that never
 /// issued it is not), writes a line naming both allocators to stderr, and exits
 /// with ZTYPESET_EXIT_ALLOCATOR_MISMATCH. There is no way to continue: the
-/// deallocate callback has no error channel, because FreeType's, HarfBuzz's and
-/// SheenBidi's have none.
+/// deallocate callback has no error channel, because FreeType's and
+/// HarfBuzz's have none.
 ///
 /// The header check is a detector, not a checksum: sixteen bytes leave no room
 /// for a magic number, so a prefix overrun into values that happen to be in
@@ -400,17 +357,16 @@ ZTYPESET_API ZtypesetResult ztypesetSetAllocator(const ZtypesetAllocator*
 /// balanced heap.
 ///
 /// Optional for correctness, and the ONLY route to a balanced heap for a host
-/// that audits one. Two of the upstreams keep caches for the life of the
-/// process: HarfBuzz builds several singletons on first use -- the shaper
-/// list, the Unicode database, the font-functions, and an intern table with
-/// one entry per distinct language tag ever passed -- and SheenBidi creates
-/// its allocator object once and keeps it. One of those language entries is
-/// the default tag, interned the first time a glyph is HINTED rather than
+/// that audits one. HarfBuzz keeps caches for the life of the process: it
+/// builds several singletons on first use -- the shaper list, the Unicode
+/// database, the font-functions, and an intern table with one entry per
+/// distinct language tag ever passed. One of those language entries is the
+/// default tag, interned the first time a glyph is HINTED rather than
 /// shaped: the autohinter takes its glyph coverage from GSUB, and the buffer
 /// it does that with asks HarfBuzz for the default language. That tag is a
 /// compile-time constant here, not the machine's locale.
 ///
-/// None of the HarfBuzz ones are freed at exit in this build. Upstream frees
+/// None of them are freed at exit in this build. Upstream frees
 /// them from an atexit handler only where HAVE_ATEXIT is defined; ztypeset does
 /// not define it and passes -DHB_NO_ATEXIT to make that a decision rather than
 /// an omission, so hb_atexit expands to nothing. An atexit handler calling a
@@ -420,8 +376,7 @@ ZTYPESET_API ZtypesetResult ztypesetSetAllocator(const ZtypesetAllocator*
 /// Without this call, those allocations are attributed to whichever allocator
 /// happened to be installed when something first touched them -- which is
 /// usually the host's tracking one, and shows up as an unbalanced heap that no
-/// amount of correct ztypeset use will fix. All of them are bounded and small;
-/// see UPSTREAM.md.
+/// amount of correct ztypeset use will fix. All of them are bounded and small.
 ///
 /// Two such caches are out of its reach, because both are built from a real
 /// face that warm-up has no way to obtain: HarfBuzz's FreeType font-functions
@@ -1147,7 +1102,8 @@ ZTYPESET_API void ztypesetShaperDestroy(ZtypesetShaper* shaper);
 /// Shapes one run of text with one face, one direction and one script.
 ///
 /// This is a run shaper, not a paragraph shaper: it does not itemise. Split
-/// text into runs with ztypesetParagraph* first, then call this once per run.
+/// text into runs of one direction and one script first, and call this once
+/// per run.
 ///
 /// The text is validated in `encoding` before HarfBuzz sees it and rejected
 /// with ZTYPESET_RESULT_INVALID_TEXT if it is malformed, rather than silently
@@ -1171,14 +1127,26 @@ ZTYPESET_API void ztypesetShaperDestroy(ZtypesetShaper* shaper);
 ///
 /// The whole `text` is validated on every call, not just the run: it is
 /// borrowed, and ztypeset has no way to know it is the same buffer it saw last
-/// time. For runs that came out of a ZtypesetParagraph use
-/// ztypesetShaperShapeRun, which walks nothing.
+/// time. For text already known to be well-formed use
+/// ztypesetShaperShapeWellFormed, which does not walk it.
 ///
 /// `length`, `run_offset`, `run_length` and every cluster value are in
 /// `encoding`'s code units. Cluster values index `text` -- the whole buffer,
-/// not the run -- so they index the same slice a ZtypesetShapingRun's offsets
-/// do.
+/// not the run.
 ZTYPESET_API ZtypesetResult ztypesetShaperShape(ZtypesetShaper* shaper,
+                                                ZtypesetFace* face,
+                                       const void* text, size_t length,
+                                       ZtypesetEncoding encoding,
+                                       size_t run_offset, size_t run_length,
+                                       const ZtypesetShapeParams* params);
+
+/// The same, for text already held to be well-formed: ztypesetShaperShape
+/// walks all of `text` to validate it on every call, which a host shaping the
+/// runs of one long text pays once per run.
+///
+/// The caller promises that `text` is well-formed in `encoding`. The range is
+/// checked as ztypesetShaperShape checks it.
+ZTYPESET_API ZtypesetResult ztypesetShaperShapeWellFormed(ZtypesetShaper* shaper,
                                                 ZtypesetFace* face,
                                        const void* text, size_t length,
                                        ZtypesetEncoding encoding,
@@ -1233,372 +1201,6 @@ typedef struct ZtypesetExtents {
 ZTYPESET_API ZtypesetResult ztypesetShaperExtents(const ZtypesetShaper* shaper,
                                          ZtypesetFace* face,
     ZtypesetExtents* out);
-
-//===----------------------------------------------------------------------===//
-// Bidi and script itemisation
-//
-// The Unicode Bidirectional Algorithm decides the visual order of mixed
-// left-to-right and right-to-left text. Shaping needs its output twice over:
-// runs must be shaped in the direction the algorithm assigns, and mixed-script
-// text must be split before shaping because HarfBuzz shapes one script at a
-// time.
-//
-// ztypeset stops at runs. Line breaking, justification and where those runs end
-// up on screen are a layout engine's job, not this package's.
-//===----------------------------------------------------------------------===//
-
-/// One analysed paragraph. Immutable once created, and independent of any
-/// face, library or thread.
-typedef struct ZtypesetParagraph ZtypesetParagraph;
-
-typedef enum ZtypesetBaseDirection {
-  /// Derive the base level from the first strong character, per rule P2/P3.
-  ZTYPESET_BASE_DIRECTION_AUTO = 0,
-  ZTYPESET_BASE_DIRECTION_LTR = 1,
-  ZTYPESET_BASE_DIRECTION_RTL = 2,
-} ZtypesetBaseDirection;
-
-/// A maximal span of one embedding level, in VISUAL order: run 0 is leftmost
-/// for an LTR base, rightmost for RTL. Offsets are code-unit offsets into the
-/// paragraph text, in the paragraph's own encoding.
-typedef struct ZtypesetVisualRun {
-  uint32_t offset;
-  uint32_t length;
-  /// Even levels run left-to-right, odd right-to-left.
-  uint8_t level;
-} ZtypesetVisualRun;
-
-/// A maximal span of one script, in LOGICAL order. Offsets are code-unit
-/// offsets, in the paragraph's own encoding.
-typedef struct ZtypesetScriptRun {
-  uint32_t offset;
-  uint32_t length;
-  /// ISO 15924 as a tag, ready to hand to ZtypesetShapeParams::script.
-  uint32_t script;
-} ZtypesetScriptRun;
-
-/// A span ready to hand to the shaper: one direction, one script.
-///
-/// This is the intersection of the two run lists below, in VISUAL order, and
-/// it exists because computing it is the one part of itemisation a caller
-/// cannot get right by inspection. Visual runs are in visual order and script
-/// runs are in logical order; inside a right-to-left visual run the script
-/// pieces have to come out backwards. Getting that wrong produces text that
-/// looks almost correct.
-///
-/// Iterate these, shape each with `direction` from `level` and `script` as
-/// given, and lay the results out left to right.
-typedef struct ZtypesetShapingRun {
-  uint32_t offset;
-  uint32_t length;
-  /// ISO 15924 as a tag, for ZtypesetShapeParams::script.
-  uint32_t script;
-  /// Even runs left-to-right, odd right-to-left.
-  uint8_t level;
-} ZtypesetShapingRun;
-
-/// Which segmentation passes a paragraph runs. An OR of these, and a
-/// parameter of ztypesetParagraphCreate.
-///
-/// Singular for the same reason as ZtypesetGlyphFlag: the parameter holds any
-/// OR of these, not one of them.
-///
-/// Each pass costs one walk of libunibreak over the text and one byte per
-/// code unit, kept for the paragraph's lifetime -- which for a long paragraph
-/// is more memory than the text and the embedding levels together. A pass not
-/// asked for is not run, allocates nothing, and its accessor answers NULL.
-/// ZTYPESET_SEGMENTATION_ALL is what a caller that has not thought about it
-/// should pass.
-///
-/// The choice is made here rather than on first access because a built
-/// paragraph is immutable and readable from several threads; filling an array
-/// in lazily would trade that away.
-typedef enum ZtypesetSegmentation {
-  ZTYPESET_SEGMENTATION_NONE = 0x00000000,
-  /// UAX #14: where a line MAY break.
-  ZTYPESET_SEGMENTATION_LINES = 0x00000001,
-  /// UAX #29: where a grapheme cluster ends -- caret movement, backspace.
-  ZTYPESET_SEGMENTATION_GRAPHEMES = 0x00000002,
-  /// UAX #29: where a word ends -- double-click selection.
-  ZTYPESET_SEGMENTATION_WORDS = 0x00000004,
-  /// The OR of every pass above.
-  ZTYPESET_SEGMENTATION_ALL = 0x00000007,
-} ZtypesetSegmentation;
-
-/// Analyses one paragraph of text.
-///
-/// `length` is in `encoding`'s code units, and so is every offset the
-/// paragraph reports afterwards.
-///
-/// `segmentation` is an OR of ZtypesetSegmentation saying which break arrays to
-/// build. A bit this build has no name for is ZTYPESET_RESULT_INVALID_ARGUMENT.
-///
-/// `text` is read during the call only; the paragraph copies what it needs and
-/// does not borrow the buffer. That differs from ztypesetFontCreateFromMemory
-/// on purpose -- a paragraph is small and copying it removes a lifetime the
-/// caller would otherwise have to track.
-///
-/// Rejects malformed text with ZTYPESET_RESULT_INVALID_TEXT. Text containing a
-/// paragraph separator is analysed as a single paragraph up to the first one;
-/// split beforehand if that is not what you want.
-ZTYPESET_API ZtypesetResult ztypesetParagraphCreate(const void* text,
-                                                    size_t length,
-                                           ZtypesetEncoding encoding,
-                                           ZtypesetBaseDirection base,
-                                           uint32_t segmentation,
-                                           ZtypesetParagraph** out);
-
-/// Destroys the paragraph, the copy of the text it took and the arrays it
-/// built. Call it exactly once. Lines made from it may outlive it and are
-/// destroyed separately.
-ZTYPESET_API void ztypesetParagraphDestroy(ZtypesetParagraph* paragraph);
-
-/// Length actually analysed, in the paragraph's own code units, which is at
-/// most the `length` passed in -- less if the text contained a paragraph
-/// separator.
-ZTYPESET_API size_t ztypesetParagraphLength(const ZtypesetParagraph* paragraph);
-
-/// The encoding this paragraph was created with, which is the unit every
-/// offset and length it reports is counted in.
-///
-/// Reported rather than remembered by the caller: a run list outlives the call
-/// that made it and is routinely passed on alone, and reading a UTF-16
-/// paragraph's offsets as bytes indexes half a character.
-ZTYPESET_API ZtypesetEncoding ztypesetParagraphEncoding(
-    const ZtypesetParagraph* paragraph);
-
-/// The segmentation passes this paragraph ran, as they were asked for.
-///
-/// Reported for the same reason as the encoding: a paragraph outlives the
-/// call that made it, and an empty break array is otherwise indistinguishable
-/// from a pass that was never run.
-ZTYPESET_API uint32_t ztypesetParagraphSegmentation(const ZtypesetParagraph*
-                                                    paragraph);
-
-/// Resolved base embedding level: even for LTR, odd for RTL.
-ZTYPESET_API uint8_t ztypesetParagraphBaseLevel(const ZtypesetParagraph*
-                                                paragraph);
-
-/// Borrowed per-code-unit embedding levels, one entry per unit of
-/// ztypesetParagraphLength. Every unit of a multi-unit character carries the
-/// same level as its first.
-///
-/// These are the levels UAX #9 resolves over the PARAGRAPH, before rule L1
-/// resets trailing whitespace for a particular line. Where the two differ, a
-/// line's own visual runs are the authority -- see ztypesetLineCreate.
-///
-/// Valid until the paragraph is destroyed.
-ZTYPESET_API const uint8_t* ztypesetParagraphLevels(
-    const ZtypesetParagraph* paragraph);
-
-//===----------------------------------------------------------------------===//
-// Segmentation
-//
-// Where a line may break, where a grapheme cluster ends, where a word ends.
-//
-// These are here for the same reason bidi is: they are pure functions of the
-// text and the Unicode character database, not decisions about layout. ztypeset
-// already owns UAX #9; owning that and not UAX #14 and #29 would be an
-// arbitrary line, and it would leave ztypesetLineCreate -- which takes a unit
-// range -- with no way for a caller to find one.
-//
-// The division of labour is the same as everywhere else here. ztypeset says
-// where a break is PERMITTED; the host decides where one HAPPENS, because that
-// needs a width, and a width is not a property of text. Concretely: walk the
-// allowed positions, measure with ztypesetShaperExtents until the next one
-// would not fit, and hand the range you chose to ztypesetLineCreate.
-//
-// From libunibreak, which allocates nothing and keeps no global state -- so
-// unlike the other three upstreams there is no allocator seam and no
-// initialisation to get wrong.
-//===----------------------------------------------------------------------===//
-
-/// The three values a break entry can hold.
-///
-/// Macros rather than an enum, and that is deliberate: these live in arrays of
-/// one byte per code unit, and C does not let you fix an enum's width. An
-/// int-sized enum beside a uint8_t array would be a type that cannot hold its
-/// own values -- the kind of near-miss this package spends its guards on.
-///
-/// No boundary here. Also what a code unit inside a multi-unit character
-/// reports, since a break there is never a break.
-#define ZTYPESET_BREAK_NONE 0u
-/// A boundary is permitted here.
-#define ZTYPESET_BREAK_ALLOWED 1u
-/// A boundary is REQUIRED here. Line breaks only -- a paragraph's last code
-/// unit is always mandatory, and so is a U+2028 LINE SEPARATOR within it.
-#define ZTYPESET_BREAK_MANDATORY 2u
-
-/// Borrowed, one ZTYPESET_BREAK_* value per code unit of
-/// ztypesetParagraphLength, describing the boundary AFTER that unit. NULL for
-/// an empty paragraph, and NULL if ZTYPESET_SEGMENTATION_LINES was not asked
-/// for.
-///
-/// So a line may run from `start` to `i + 1` whenever `line_breaks[i]` is not
-/// ZTYPESET_BREAK_NONE. Valid until the paragraph is destroyed.
-///
-/// Language tailoring is not exposed: these are the untailored rules. That
-/// matters mainly for strict Japanese and Korean line breaking, and adding it
-/// later is a parameter rather than a redesign.
-ZTYPESET_API const uint8_t* ztypesetParagraphLineBreaks(
-    const ZtypesetParagraph* paragraph);
-
-/// Grapheme cluster boundaries -- what a caret moves by and what backspace
-/// deletes. Never ZTYPESET_BREAK_MANDATORY. NULL unless
-/// ZTYPESET_SEGMENTATION_GRAPHEMES was asked for.
-///
-/// This is emphatically not the same as a character: a base plus its combining
-/// marks is one grapheme, and so is a regional-indicator pair or an emoji
-/// joined with U+200D. Moving a caret by character puts it inside one.
-ZTYPESET_API const uint8_t* ztypesetParagraphGraphemeBreaks(
-    const ZtypesetParagraph* paragraph);
-
-/// Word boundaries -- double-click selection, and word-wise caret movement.
-/// Never ZTYPESET_BREAK_MANDATORY. NULL unless ZTYPESET_SEGMENTATION_WORDS was
-/// asked for.
-ZTYPESET_API const uint8_t* ztypesetParagraphWordBreaks(
-    const ZtypesetParagraph* paragraph);
-
-/// The next and previous grapheme boundary from `offset`, for moving a caret.
-///
-/// `ztypesetParagraphNextGrapheme(p, length)` is `length`, and
-/// `ztypesetParagraphPreviousGrapheme(p, 0)` is 0, so a caret walked off either
-/// end stays put rather than wrapping or going out of range. An `offset` that
-/// is not itself a boundary is snapped outward to one. Without
-/// ZTYPESET_SEGMENTATION_GRAPHEMES there are no boundaries at all, and both
-/// return `offset` unchanged.
-///
-/// Written as functions rather than left to the caller because the loop is
-/// three lines and everyone writes it slightly differently -- usually by
-/// stepping a character at a time, which is the bug these exist to prevent.
-ZTYPESET_API size_t ztypesetParagraphNextGrapheme(const ZtypesetParagraph*
-                                                  paragraph,
-                                            size_t offset);
-ZTYPESET_API size_t ztypesetParagraphPreviousGrapheme(const ZtypesetParagraph*
-                                                      paragraph,
-                                                size_t offset);
-
-/// The paragraph laid out as ONE line.
-///
-/// Correct whenever the text fits on one, which is most labels, most buttons
-/// and every single-line field -- and wrong the moment it wraps. Rules L1 and
-/// L2 of UAX #9 are defined over a line, not a paragraph, so where the text
-/// breaks changes the answer. Use ztypesetLineCreate for anything that wraps;
-/// see the note there for what actually differs.
-ZTYPESET_API size_t ztypesetParagraphVisualRunCount(const ZtypesetParagraph*
-                                                    paragraph);
-ZTYPESET_API const ZtypesetVisualRun* ztypesetParagraphVisualRuns(
-    const ZtypesetParagraph* paragraph);
-
-/// Script runs are a property of the text, so unlike the runs above they do
-/// not change when it wraps. A line reuses these.
-ZTYPESET_API size_t ztypesetParagraphScriptRunCount(const ZtypesetParagraph*
-                                                    paragraph);
-ZTYPESET_API const ZtypesetScriptRun* ztypesetParagraphScriptRuns(
-    const ZtypesetParagraph* paragraph);
-
-/// Visual runs intersected with script runs: what to actually shape, for the
-/// paragraph laid out as one line. Same caveat as ztypesetParagraphVisualRuns.
-ZTYPESET_API size_t ztypesetParagraphShapingRunCount(const ZtypesetParagraph*
-                                                     paragraph);
-ZTYPESET_API const ZtypesetShapingRun* ztypesetParagraphShapingRuns(
-    const ZtypesetParagraph* paragraph);
-
-/// Shapes one run of a paragraph, with the paragraph as its own context.
-///
-/// Declared here rather than beside ztypesetShaperShape because it needs both
-/// halves: it is the call that joins a paragraph's itemisation to the shaper.
-///
-/// Prefer it over ztypesetShaperShape for anything a ZtypesetParagraph or a
-/// ZtypesetLine produced, for three reasons, in the order they will bite:
-///
-///  1. The text cannot be the wrong text. `run`'s offsets are the paragraph's
-///     own, and the paragraph is where the text comes from -- so the classic
-///     failure of passing a SLICE together with offsets computed against the
-///     whole cannot be expressed here.
-///  2. `params->direction` and `params->script` must be AUTO and 0: the run
-///     carries both, and a second source for one fact means a silent loser.
-///     A run's level decides LTR against RTL. For vertical text, which no
-///     run list describes, call ztypesetShaperShape.
-///  3. The text is NOT revalidated. ztypesetParagraphCreate validated it and
-///     copied it, so it cannot have changed since -- while ztypesetShaperShape
-///     borrows a buffer it has never seen and must walk all of it, on every
-///     call. Iterating an N-unit paragraph's R runs through ztypesetShaperShape
-///     therefore costs R walks of N; this costs none. Measured in README.md.
-///
-/// A ZtypesetLine's shaping runs index the same paragraph text, so they are
-/// passed here with the paragraph they came from.
-///
-/// Everything else -- features, cluster level, language, the FreeType-metrics
-/// switch -- still comes from `params`.
-ZTYPESET_API ZtypesetResult ztypesetShaperShapeRun(ZtypesetShaper* shaper,
-                                                   ZtypesetFace* face,
-                                          const ZtypesetParagraph* paragraph,
-                                          const ZtypesetShapingRun* run,
-                                          const ZtypesetShapeParams* params);
-
-//===----------------------------------------------------------------------===//
-// Lines
-//
-// One code-unit range of a paragraph, reordered as its own line.
-//
-// This exists because bidi reordering is not a property of a paragraph alone.
-// UAX #9 resolves embedding levels over the paragraph (rules P through I), but
-// then rules L1 and L2 -- the whitespace reset and the run reversal -- are
-// applied PER LINE. A run list computed for the whole paragraph is therefore
-// the right answer only when the whole paragraph is one line.
-//
-// The visible difference is trailing whitespace. In "abc <hebrew>   <hebrew>"
-// the three spaces sit between two right-to-left words and resolve to level 1,
-// so the paragraph puts them in the middle. Break the line just after them and
-// L1 resets them to the paragraph level, which moves them to the LEFT-hand end
-// of that line. Get this wrong and wrapped right-to-left text has its indent
-// on the wrong side -- subtly, only when it wraps, and only in the second
-// language a product ships.
-//
-// ztypeset does not decide where the breaks go: see the README on UAX #14. It
-// takes the ranges a host has already chosen and reorders each correctly.
-//===----------------------------------------------------------------------===//
-
-typedef struct ZtypesetLine ZtypesetLine;
-
-/// Reorders `paragraph`'s units `[offset, offset + length)` as one line.
-///
-/// Offsets are code-unit offsets into the paragraph, in the paragraph's own
-/// encoding, and the runs come back with paragraph-relative offsets too -- not
-/// line-relative -- so they index the same buffer the caller already has.
-///
-/// A zero-length line is legal and has no runs. A range that ends past
-/// ztypesetParagraphLength, or that starts or ends in the middle of a
-/// character, is ZTYPESET_RESULT_INVALID_ARGUMENT rather than a silent
-/// half-character.
-///
-/// The line copies what it needs, so it holds no reference to the paragraph
-/// and may outlive it.
-ZTYPESET_API ZtypesetResult ztypesetLineCreate(const ZtypesetParagraph*
-                                               paragraph,
-                                      size_t offset, size_t length,
-                                      ZtypesetLine** out);
-
-/// Destroys the line. Call it exactly once.
-ZTYPESET_API void ztypesetLineDestroy(ZtypesetLine* line);
-
-ZTYPESET_API size_t ztypesetLineOffset(const ZtypesetLine* line);
-ZTYPESET_API size_t ztypesetLineLength(const ZtypesetLine* line);
-
-/// Runs of one embedding level, in visual order, with L1 and L2 applied over
-/// this line's range.
-ZTYPESET_API size_t ztypesetLineVisualRunCount(const ZtypesetLine* line);
-ZTYPESET_API const ZtypesetVisualRun* ztypesetLineVisualRuns(const
-                                                             ZtypesetLine*
-                                                             line);
-
-/// This line's visual runs intersected with the paragraph's script runs: what
-/// to actually shape.
-ZTYPESET_API size_t ztypesetLineShapingRunCount(const ZtypesetLine* line);
-ZTYPESET_API const ZtypesetShapingRun* ztypesetLineShapingRuns(const
-                                                               ZtypesetLine*
-                                                               line);
 
 //===----------------------------------------------------------------------===//
 // Rasterisation
@@ -2036,7 +1638,7 @@ ZTYPESET_API ZtypesetResult ztypesetLibraryCountFaces(ZtypesetLibrary* library,
 // assert against what this library actually compiled to.
 //
 // ztypeset's own Zig wrapper additionally compares its externs against THIS
-// HEADER at comptime (src/abi_check.zig), by reflection over every public
+// HEADER at comptime (src/testing/abi.zig), by reflection over every public
 // declaration, which is a stronger check on the axis it covers: it sees
 // function arity and per-parameter sizes, and every enumerator by name rather
 // than only the last. What it cannot see is a header preprocessed differently
@@ -2097,10 +1699,6 @@ typedef struct ZtypesetAbiLayout {
   uint32_t stroke_size;
   uint32_t stroke_align;
 
-  uint32_t visual_run_size;
-  uint32_t visual_run_align;
-  uint32_t script_run_size;
-  uint32_t script_run_align;
 
   uint32_t glyph_bitmap_size;
   uint32_t glyph_bitmap_align;
@@ -2129,8 +1727,6 @@ typedef struct ZtypesetAbiLayout {
   uint32_t direction_last;
   uint32_t cluster_level_size;
   uint32_t cluster_level_last;
-  uint32_t base_direction_size;
-  uint32_t base_direction_last;
   uint32_t render_mode_size;
   uint32_t render_mode_last;
   uint32_t hinting_size;
@@ -2145,11 +1741,6 @@ typedef struct ZtypesetAbiLayout {
   uint32_t stroke_style_last;
   uint32_t encoding_size;
   uint32_t encoding_last;
-  /// ZtypesetSegmentation is a bit mask, so `segmentation_last` is
-  /// ZTYPESET_SEGMENTATION_ALL -- the OR of every pass -- for the same reason
-  /// as `glyph_flag_last` below.
-  uint32_t segmentation_size;
-  uint32_t segmentation_last;
   /// ZtypesetGlyphFlag is a bit mask, so `glyph_flag_last` is
   /// ZTYPESET_GLYPH_FLAG_DEFINED -- the OR of every flag -- rather than the
   /// highest single flag. A consumer masking with the value it reads here
@@ -2185,9 +1776,6 @@ typedef struct ZtypesetAbiProbe {
   ZtypesetGlyph glyph;
   ZtypesetFaceMetrics face_metrics;
   ZtypesetExtents extents;
-  ZtypesetVisualRun visual_run;
-  ZtypesetScriptRun script_run;
-  ZtypesetShapingRun shaping_run;
   ZtypesetGlyphBitmap glyph_bitmap;
   ZtypesetCharmap charmap;
   ZtypesetVariationAxis variation_axis;

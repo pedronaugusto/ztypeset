@@ -185,16 +185,6 @@ const probe_markers = [_]struct { []const u8, u64 }{
     .{ "extents.y_max", markerOf(@as(f32, 404.25)) },
     .{ "extents.x_advance", markerOf(@as(f32, 405.25)) },
     .{ "extents.y_advance", markerOf(@as(f32, 406.25)) },
-    .{ "visual_run.offset", markerOf(@as(u32, 0x501)) },
-    .{ "visual_run.length", markerOf(@as(u32, 0x502)) },
-    .{ "visual_run.level", markerOf(@as(u8, 0x53)) },
-    .{ "shaping_run.offset", markerOf(@as(u32, 0x611)) },
-    .{ "shaping_run.length", markerOf(@as(u32, 0x612)) },
-    .{ "shaping_run.script", markerOf(@as(u32, 0x613)) },
-    .{ "shaping_run.level", markerOf(@as(u8, 0x64)) },
-    .{ "script_run.offset", markerOf(@as(u32, 0x601)) },
-    .{ "script_run.length", markerOf(@as(u32, 0x602)) },
-    .{ "script_run.script", markerOf(@as(u32, 0x603)) },
     .{ "glyph_bitmap.pixels", markerOf(@as(usize, 0x777)) },
     .{ "glyph_bitmap.format", markerOf(c.BitmapFormat.sdf) },
     .{ "glyph_bitmap.width", markerOf(@as(u32, 0x701)) },
@@ -371,14 +361,10 @@ test "the linked upstreams are the pinned ones, to the patch" {
     const expected = [_]pins.Version{
         pins.freetype.version,
         pins.harfbuzz.version,
-        pins.sheenbidi.version,
-        pins.libunibreak.version,
     };
     const actual = [_]ztypeset.Version{
         ztypeset.freetypeVersion(),
         ztypeset.harfbuzzVersion(),
-        ztypeset.sheenbidiVersion(),
-        ztypeset.unibreakVersion(),
     };
     for (expected, actual, pins.all) |want, got, pin| {
         const same = want.major == got.major and want.minor == got.minor and

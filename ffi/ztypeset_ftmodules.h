@@ -3,8 +3,7 @@
  *
  * FreeType includes this file wherever it would have included
  * <freetype/config/ftmodule.h>; build.zig points FT_CONFIG_MODULES_H here. It
- * lives in ffi/ rather than in libs/ so the vendored tree stays a pristine copy
- * of upstream -- see UPSTREAM.md.
+ * is this package's own file; the upstream tree is used as it is published.
  *
  * This list and the FreeType source list in build.zig must agree. They are
  * checked against each other by the linker: a module named here whose sources

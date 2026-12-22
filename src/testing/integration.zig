@@ -2,7 +2,7 @@
 //!
 //! The golden numbers here were measured, not predicted: they are what this
 //! exact combination of vendored HarfBuzz, vendored FreeType and these exact
-//! font bytes produces. `ci/verify-vendor.sh` checks the font hashes, so a
+//! font bytes produces, so a
 //! golden that starts failing means one of those three moved -- which is
 //! precisely the change worth reviewing rather than absorbing.
 //!
@@ -10,7 +10,7 @@
 //! upstream fails to return is a test failure. That works because installing
 //! an allocator populates the upstreams' process-lifetime caches before it
 //! swaps, and because `warmProcessCaches` below reaches the two that need a
-//! face and so cannot be reached from inside ztypeset; see UPSTREAM.md.
+//! face and so cannot be reached from inside ztypeset.
 
 const std = @import("std");
 const reflect = @import("reflect.zig");
@@ -41,7 +41,7 @@ const ppem: u32 = 32;
 ///     of locales a host ships, but permanent until exit.
 ///
 /// A host that shapes without a language and never asks for FreeType metrics
-/// allocates neither. Both are recorded in UPSTREAM.md.
+/// allocates neither.
 fn warmProcessCaches() !void {
     ztypesetTestHostileEnvironment();
     const library = try ztypeset.Library.init();
@@ -462,7 +462,7 @@ test "line breaks are offered between words, never inside one" {
     defer fixture.deinit();
 
     const text = "hello wonderful world";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     const breaks = paragraph.lineBreaks();
@@ -495,7 +495,7 @@ test "a line break is offered where no space is" {
         .{ .text = "\u{4ECA}\u{65E5}\u{306F}", .at = 2 },
     };
     for (cases) |case| {
-        const paragraph = try ztypeset.Paragraph.init(case.text, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, case.text, .{});
         defer paragraph.deinit();
         try std.testing.expectEqual(
             ztypeset.Break.allowed,
@@ -512,7 +512,7 @@ test "a caret moves by grapheme, not by character" {
     // bytes. A caret that steps by character lands between the letter and its
     // accent, which is the bug this API exists to prevent.
     const text = "ae\u{301}b";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     try std.testing.expectEqual(@as(usize, 1), paragraph.nextGrapheme(0));
@@ -548,7 +548,7 @@ test "an emoji joined with ZWJ is one grapheme" {
     // U+200D are one grapheme of eleven bytes; backspace must delete all of
     // it, not half a family.
     const text = "\u{1F468}\u{200D}\u{1F469}";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     try std.testing.expectEqual(text.len, paragraph.nextGrapheme(0));
@@ -560,7 +560,7 @@ test "word boundaries are where a double-click would select" {
     defer fixture.deinit();
 
     const text = "one two";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     const words = paragraph.wordBreaks();
@@ -584,7 +584,7 @@ test "the documented wrap loop covers a paragraph exactly once" {
     // ztypeset, the width decision from the host, reordering per line from
     // ztypeset, shaping with context from ztypeset.
     const text = "the quick brown fox jumps over the lazy dog";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
     const breaks = paragraph.lineBreaks();
 
@@ -613,7 +613,7 @@ test "the documented wrap loop covers a paragraph exactly once" {
         const line = try paragraph.line(start, chosen - start);
         defer line.deinit();
         for (line.shapingRuns()) |run| {
-            _ = try fixture.shaper.shapeRun(face, paragraph, run, .{});
+            _ = try fixture.shaper.shapeRun(face, &paragraph, run, .{});
             covered += run.length;
         }
 
@@ -1577,7 +1577,7 @@ test "bidi orders a mixed paragraph into visual runs that tile the text" {
     defer fixture.deinit();
 
     const text = "Hello مرحبا world";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     // First strong character is Latin, so the base is left-to-right.
@@ -1615,7 +1615,7 @@ test "bidi resolves an RTL base and reverses the run order" {
     // First strong character is Arabic, so the base is right-to-left and the
     // Latin word becomes the embedded run.
     const text = "مرحبا Hello";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     try std.testing.expectEqual(@as(u8, 1), paragraph.baseLevel());
@@ -1630,7 +1630,7 @@ test "bidi resolves an RTL base and reverses the run order" {
     try std.testing.expectEqual(ztypeset.Direction.rtl, ztypeset.runDirection(runs[1].level));
 
     // Forcing the base the other way must change the answer.
-    const forced = try ztypeset.Paragraph.init(text, .{ .base = .ltr });
+    const forced = try ztypeset.Paragraph.init(std.testing.allocator, text, .{ .base = .ltr });
     defer forced.deinit();
     try std.testing.expectEqual(@as(u8, 0), forced.baseLevel());
 }
@@ -1640,7 +1640,7 @@ test "script itemisation splits a mixed paragraph into shapeable runs" {
     defer fixture.deinit();
 
     const text = "Hello مرحبا";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     const runs = paragraph.scriptRuns();
@@ -1660,11 +1660,11 @@ test "a paragraph stops at the first separator, and says how far it got" {
 
     // The bidi algorithm is defined per paragraph, so a buffer holding two of
     // them describes two. ztypeset analyses the first and reports the length it
-    // covered -- which INCLUDES the separator, matching SheenBidi. A caller
+    // covered -- which INCLUDES the separator. A caller
     // that ignores `length()` and indexes the whole buffer with these runs
     // would silently drop the second paragraph.
     const text = "abc\ndef";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     try std.testing.expectEqual(@as(usize, 4), paragraph.length());
@@ -1675,12 +1675,12 @@ test "a paragraph stops at the first separator, and says how far it got" {
     try std.testing.expectEqual(paragraph.length(), covered);
 
     // Both CR and LF are separators, but CRLF counts as one boundary.
-    const crlf = try ztypeset.Paragraph.init("abc\r\ndef", .{});
+    const crlf = try ztypeset.Paragraph.init(std.testing.allocator, "abc\r\ndef", .{});
     defer crlf.deinit();
     try std.testing.expectEqual(@as(usize, 5), crlf.length());
 
     // Text with no separator is covered whole.
-    const single = try ztypeset.Paragraph.init("abc def", .{});
+    const single = try ztypeset.Paragraph.init(std.testing.allocator, "abc def", .{});
     defer single.deinit();
     try std.testing.expectEqual(@as(usize, 7), single.length());
 }
@@ -1689,13 +1689,13 @@ test "an empty paragraph is analysed rather than refused" {
     const fixture = try Fixture.init();
     defer fixture.deinit();
 
-    const paragraph = try ztypeset.Paragraph.init("", .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, "", .{});
     defer paragraph.deinit();
     try std.testing.expectEqual(@as(usize, 0), paragraph.length());
     try std.testing.expectEqual(@as(usize, 0), paragraph.visualRuns().len);
     try std.testing.expectEqual(@as(u8, 0), paragraph.baseLevel());
 
-    const rtl = try ztypeset.Paragraph.init("", .{ .base = .rtl });
+    const rtl = try ztypeset.Paragraph.init(std.testing.allocator, "", .{ .base = .rtl });
     defer rtl.deinit();
     try std.testing.expectEqual(@as(u8, 1), rtl.baseLevel());
 }
@@ -1706,7 +1706,7 @@ test "the paragraph, itemiser and shaper compose into a whole line" {
 
     // The pipeline a host is meant to build: order, itemise, shape each piece.
     const text = "Hi שלום";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     const latin_face = try fixture.face(fonts.latin);
@@ -1764,7 +1764,7 @@ test "a line applies rule L1, which the paragraph's own runs cannot" {
     const fixture = try Fixture.init();
     defer fixture.deinit();
 
-    const paragraph = try ztypeset.Paragraph.init(wrapped, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, wrapped, .{});
     defer paragraph.deinit();
     try std.testing.expectEqual(@as(u8, 0), paragraph.baseLevel());
 
@@ -1804,7 +1804,7 @@ test "a line covers exactly its own range, and offsets stay paragraph-relative" 
     const fixture = try Fixture.init();
     defer fixture.deinit();
 
-    const paragraph = try ztypeset.Paragraph.init(wrapped, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, wrapped, .{});
     defer paragraph.deinit();
 
     const second = try paragraph.line(first_line_end, wrapped.len - first_line_end);
@@ -1827,7 +1827,7 @@ test "a line spanning the whole paragraph agrees with the paragraph" {
     // The paragraph's runs are not a different algorithm, they are this same
     // one asked for the whole range -- so the two must agree exactly.
     for ([_][]const u8{ wrapped, "Hello مرحبا world", "\u{5E9}\u{5DC}\u{5D5}\u{5DD} abc" }) |text| {
-        const paragraph = try ztypeset.Paragraph.init(text, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
         defer paragraph.deinit();
 
         const line = try paragraph.line(0, paragraph.length());
@@ -1854,7 +1854,7 @@ test "a line's shaping runs are split by script as well as direction" {
     // A shaper handed that as one run would get it wrong, which is what the
     // intersection is for -- and a line has to do it too, not just a paragraph.
     const text = "x \u{5E9}\u{5DC} \u{645}\u{631} y";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     const line = try paragraph.line(0, text.len);
@@ -1881,7 +1881,7 @@ test "a line outlives the paragraph it came from" {
     // allocator a borrowed pointer here would be a use-after-free.
     var line: ztypeset.Line = undefined;
     {
-        const paragraph = try ztypeset.Paragraph.init(wrapped, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, wrapped, .{});
         defer paragraph.deinit();
         line = try paragraph.line(0, first_line_end);
     }
@@ -1895,7 +1895,7 @@ test "a line refuses a range that is out of bounds or splits a character" {
     const fixture = try Fixture.init();
     defer fixture.deinit();
 
-    const paragraph = try ztypeset.Paragraph.init(wrapped, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, wrapped, .{});
     defer paragraph.deinit();
 
     try std.testing.expectError(error.InvalidArgument, paragraph.line(0, wrapped.len + 1));
@@ -1919,7 +1919,7 @@ test "an empty line is analysed rather than refused" {
     const fixture = try Fixture.init();
     defer fixture.deinit();
 
-    const paragraph = try ztypeset.Paragraph.init(wrapped, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, wrapped, .{});
     defer paragraph.deinit();
 
     const empty = try paragraph.line(4, 0);
@@ -1929,8 +1929,8 @@ test "an empty line is analysed rather than refused" {
     try std.testing.expectEqual(@as(usize, 0), empty.visualRuns().len);
     try std.testing.expectEqual(@as(usize, 0), empty.shapingRuns().len);
 
-    // And so is a line of an empty paragraph, which never reaches SheenBidi.
-    const blank = try ztypeset.Paragraph.init("", .{});
+    // And so is a line of an empty paragraph.
+    const blank = try ztypeset.Paragraph.init(std.testing.allocator, "", .{});
     defer blank.deinit();
     const blank_line = try blank.line(0, 0);
     defer blank_line.deinit();
@@ -2758,23 +2758,9 @@ test "a pen that cannot be drawn is refused, and a glyph with no ink is left alo
 }
 
 test "several threads may each drive their own library at once" {
-    // ztypeset.h's rule is one ZtypesetLibrary PER THREAD, which makes concurrent
-    // use supported usage rather than abuse -- and two pieces of process-wide
-    // state sit squarely on that path: the face generation counter, bumped by
-    // every size, variation, synthetic and stroke change, and SheenBidi's
-    // one-time allocator install, reached the first time any thread lays out
-    // a paragraph.
-    //
-    // Blind spot, stated plainly: a green run does not prove the absence of a
-    // data race. Nothing short of a thread sanitiser does, and neither
-    // Windows arm has one. What holds the atomicity is the COMPILER --
-    // ci/check-guards.sh strips the _Atomic qualifier off each of the two and
-    // the build stops, because an atomic operation on a plain object is a
-    // constraint violation rather than a slower program. This test holds the
-    // other half, which no compile-time check can: that the path RUNS from
-    // several threads at once, and in particular that the install handshake
-    // hands over instead of deadlocking. A spin that never ends is a hang,
-    // and a hang is what a wrong one-time-init looks like.
+    // One library per thread is supported use, and the face generation counter
+    // is process-wide state on its path. The paths have to run at once; that
+    // no access races is the thread sanitiser's to say.
     //
     // The default allocator, deliberately: ztypesetSetAllocator is documented as
     // start-up-only and mutates a registry no lock protects, so a test that
@@ -2799,12 +2785,6 @@ test "several threads may each drive their own library at once" {
                 try face.setTransform(null);
 
                 _ = try face.renderGlyph(font.glyphIndex('A'), .a8, .none, 0, 0);
-
-                // And the one-time SheenBidi install, from every thread.
-                const paragraph = try ztypeset.Paragraph.init("abc \u{5D0}\u{5D1}\u{5D2}", .{});
-                defer paragraph.deinit();
-                _ = paragraph.baseLevel();
-                _ = paragraph.lineBreaks();
             }
         }
 
@@ -3380,14 +3360,14 @@ test "malformed UTF-8 is refused rather than repaired" {
         );
         try std.testing.expectError(
             ztypeset.Error.InvalidText,
-            ztypeset.Paragraph.init(text, .{}),
+            ztypeset.Paragraph.init(std.testing.allocator, text, .{}),
         );
     }
 
     // Valid text that merely looks unusual must still be accepted.
     for ([_][]const u8{ "", "a", "é", "€", "𝄞", "\x00between\x00" }) |text| {
         _ = try fixture.shaper.shape(face, text, .{});
-        const paragraph = try ztypeset.Paragraph.init(text, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
         paragraph.deinit();
     }
 }
@@ -3666,15 +3646,7 @@ test "versions format the way a log line needs" {
 
     // Version.format is public API and nothing else in the suite reaches it.
     //
-    // No version LITERAL appears here, and that is the point. This test used
-    // to assert "0.1.0" and "2.14.3", which made it a third home for ztypeset's
-    // version and a second home for FreeType's -- and the first bump of
-    // either turned a formatting test red for a reason that had nothing to do
-    // with formatting. ffi/ztypeset.h's macros are the one home for the first
-    // (gated against build.zig.zon by ci/measurements.sh) and src/pins.zig for
-    // the second (gated against the linked libraries by the test below).
-    //
-    // So: one synthetic value, which this test owns and which pins the digits
+    // One synthetic value, which this test owns and which pins the digits
     // a real version rarely has, and one real value compared against its own
     // fields.
     var buffer: [64]u8 = undefined;
@@ -3855,7 +3827,7 @@ test "shaping runs split a paragraph into spans a shaper can actually take" {
     // Greek and Cyrillic and lets it guess.
     {
         const text = "Hello Ελληνικά мир";
-        const paragraph = try ztypeset.Paragraph.init(text, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
         defer paragraph.deinit();
 
         try std.testing.expectEqual(@as(usize, 1), paragraph.visualRuns().len);
@@ -3873,7 +3845,7 @@ test "shaping runs split a paragraph into spans a shaper can actually take" {
     // the Hebrew belongs and still look like plausible text.
     {
         const text = "مرحبا שלום";
-        const paragraph = try ztypeset.Paragraph.init(text, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
         defer paragraph.deinit();
 
         try std.testing.expectEqual(@as(u8, 1), paragraph.baseLevel());
@@ -3890,7 +3862,7 @@ test "shaping runs split a paragraph into spans a shaper can actually take" {
     // Nested directions: Latin embedded in an RTL paragraph gets level 2.
     {
         const text = "مرحبا Hello שלום";
-        const paragraph = try ztypeset.Paragraph.init(text, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
         defer paragraph.deinit();
 
         const runs = paragraph.shapingRuns();
@@ -3917,7 +3889,7 @@ test "shaping runs split a paragraph into spans a shaper can actually take" {
         "plain latin only",
         "",
     }) |text| {
-        const paragraph = try ztypeset.Paragraph.init(text, .{});
+        const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
         defer paragraph.deinit();
 
         var covered = std.mem.zeroes([64]bool);
@@ -3943,7 +3915,7 @@ test "the documented pipeline shapes every run of a mixed paragraph" {
     defer arabic.deinit();
 
     const text = "Hello مرحبا world";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     var total: usize = 0;
@@ -4533,12 +4505,9 @@ fn toUtf32(out: []u32, utf8: []const u8) ![]const u32 {
 }
 
 test "one text, three encodings: the same answer in different units" {
-    // The gate on M4. Every one of the three upstreams has a separate entry
-    // point per encoding -- SheenBidi an SBStringEncoding, libunibreak three
-    // functions per algorithm, HarfBuzz three hb_buffer_add_* -- so an
-    // encoding can be wired into one of them and not the others, and the
-    // symptom is not a crash: it is a paragraph of plausible, wrong levels.
-    // Nothing but a differential comparison sees that.
+    // UTF-16 and UTF-32 are analysed as UTF-8 and their offsets mapped back,
+    // and HarfBuzz has an entry point per encoding: a mistake in either is a
+    // paragraph of plausible, wrong runs that only a comparison sees.
     var fixture = try Fixture.init();
     defer fixture.deinit();
     const face = try fixture.face(fonts.hebrew);
@@ -4553,11 +4522,11 @@ test "one text, three encodings: the same answer in different units" {
     const utf16 = try toUtf16(&utf16_storage, utf8);
     const utf32 = try toUtf32(&utf32_storage, utf8);
 
-    const p8 = try ztypeset.Paragraph.init(utf8, .{});
+    const p8 = try ztypeset.Paragraph.init(std.testing.allocator, utf8, .{});
     defer p8.deinit();
-    const p16 = try ztypeset.Paragraph.init(utf16, .{});
+    const p16 = try ztypeset.Paragraph.init(std.testing.allocator, utf16, .{});
     defer p16.deinit();
-    const p32 = try ztypeset.Paragraph.init(utf32, .{});
+    const p32 = try ztypeset.Paragraph.init(std.testing.allocator, utf32, .{});
     defer p32.deinit();
 
     // Each reports the encoding it was built from and a length in ITS units.
@@ -4602,9 +4571,9 @@ test "one text, three encodings: the same answer in different units" {
             const end8 = at8 + len8 - 1;
             const end16 = at16 + len16 - 1;
             inline for (.{ "lineBreaks", "graphemeBreaks", "wordBreaks" }) |name| {
-                const b8 = @field(ztypeset.Paragraph, name)(p8)[end8];
-                const b16 = @field(ztypeset.Paragraph, name)(p16)[end16];
-                const b32 = @field(ztypeset.Paragraph, name)(p32)[at32];
+                const b8 = @field(ztypeset.Paragraph, name)(&p8)[end8];
+                const b16 = @field(ztypeset.Paragraph, name)(&p16)[end16];
+                const b32 = @field(ztypeset.Paragraph, name)(&p32)[at32];
                 try std.testing.expectEqual(b8, b16);
                 try std.testing.expectEqual(b8, b32);
             }
@@ -4622,12 +4591,12 @@ test "one text, three encodings: the same answer in different units" {
     // construction; everything else -- which glyph, where it goes -- must be
     // identical, because it is the same text.
     for (p8.shapingRuns(), p16.shapingRuns(), p32.shapingRuns()) |r8, r16, r32| {
-        const g8 = try fixture.shaper.shapeRun(face, p8, r8, .{});
+        const g8 = try fixture.shaper.shapeRun(face, &p8, r8, .{});
         var copied: [64]ztypeset.Glyph = undefined;
         @memcpy(copied[0..g8.len], g8);
         const kept = copied[0..g8.len];
 
-        const g16 = try fixture.shaper.shapeRun(face, p16, r16, .{});
+        const g16 = try fixture.shaper.shapeRun(face, &p16, r16, .{});
         try std.testing.expectEqual(kept.len, g16.len);
         for (kept, g16) |a, b| {
             try std.testing.expectEqual(a.glyph_id, b.glyph_id);
@@ -4638,7 +4607,7 @@ test "one text, three encodings: the same answer in different units" {
             try std.testing.expectEqual(a.y_offset, b.y_offset);
         }
 
-        const g32 = try fixture.shaper.shapeRun(face, p32, r32, .{});
+        const g32 = try fixture.shaper.shapeRun(face, &p32, r32, .{});
         try std.testing.expectEqual(kept.len, g32.len);
         for (kept, g32) |a, b| {
             try std.testing.expectEqual(a.glyph_id, b.glyph_id);
@@ -4659,9 +4628,9 @@ test "a range that would split a character is refused in every encoding" {
     var utf16_storage: [8]u16 = undefined;
     const utf16 = try toUtf16(&utf16_storage, utf8);
 
-    const p8 = try ztypeset.Paragraph.init(utf8, .{});
+    const p8 = try ztypeset.Paragraph.init(std.testing.allocator, utf8, .{});
     defer p8.deinit();
-    const p16 = try ztypeset.Paragraph.init(utf16, .{});
+    const p16 = try ztypeset.Paragraph.init(std.testing.allocator, utf16, .{});
     defer p16.deinit();
 
     try std.testing.expectError(ztypeset.Error.InvalidArgument, p8.line(3, 1));
@@ -4674,14 +4643,14 @@ test "a range that would split a character is refused in every encoding" {
     // UTF-32 has nothing to split: every index is a boundary.
     var utf32_storage: [8]u32 = undefined;
     const utf32 = try toUtf32(&utf32_storage, utf8);
-    const p32 = try ztypeset.Paragraph.init(utf32, .{});
+    const p32 = try ztypeset.Paragraph.init(std.testing.allocator, utf32, .{});
     defer p32.deinit();
     const any = try p32.line(1, 1);
     any.deinit();
 }
 
 test "a paragraph run is shaped from the paragraph's own text" {
-    // The gate on M5, and on the class of bug the entry point removes: a run
+    // The bug the entry point removes: a run
     // list applied to a buffer that is not the one it describes. Here there
     // is no second buffer to get wrong -- the paragraph is the text.
     var fixture = try Fixture.init();
@@ -4690,12 +4659,12 @@ test "a paragraph run is shaped from the paragraph's own text" {
     defer face.deinit();
 
     const text = "abc \u{5E9}\u{5DC}\u{5D5}\u{5DD} def";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     for (paragraph.shapingRuns()) |run| {
         const through_paragraph =
-            try fixture.shaper.shapeRun(face, paragraph, run, .{});
+            try fixture.shaper.shapeRun(face, &paragraph, run, .{});
         var kept: [64]ztypeset.Glyph = undefined;
         @memcpy(kept[0..through_paragraph.len], through_paragraph);
 
@@ -4729,21 +4698,21 @@ test "a paragraph run refuses a direction or script the caller also set" {
     const face = try fixture.face(fonts.latin);
     defer face.deinit();
 
-    const paragraph = try ztypeset.Paragraph.init("Hello", .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, "Hello", .{});
     defer paragraph.deinit();
     const run = paragraph.shapingRuns()[0];
 
     try std.testing.expectError(
         ztypeset.Error.InvalidArgument,
-        fixture.shaper.shapeRun(face, paragraph, run, .{ .direction = .ltr }),
+        fixture.shaper.shapeRun(face, &paragraph, run, .{ .direction = .ltr }),
     );
     try std.testing.expectError(
         ztypeset.Error.InvalidArgument,
-        fixture.shaper.shapeRun(face, paragraph, run, .{ .script = ztypeset.tag("Latn") }),
+        fixture.shaper.shapeRun(face, &paragraph, run, .{ .script = ztypeset.tag("Latn") }),
     );
 
     // Everything else in Params still applies.
-    _ = try fixture.shaper.shapeRun(face, paragraph, run, .{
+    _ = try fixture.shaper.shapeRun(face, &paragraph, run, .{
         .cluster_level = .monotone_characters,
     });
 }
@@ -4757,7 +4726,7 @@ test "a run built by hand cannot reach outside its paragraph" {
     // Runs a paragraph produced are inside it and on character boundaries;
     // a struct a caller filled in is neither by construction.
     const text = "ab\u{5D0}cd";
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer paragraph.deinit();
 
     const bad = [_][2]u32{
@@ -4771,21 +4740,18 @@ test "a run built by hand cannot reach outside its paragraph" {
             .{ .offset = range[0], .length = range[1], .script = 0, .level = 0 };
         try std.testing.expectError(
             ztypeset.Error.InvalidArgument,
-            fixture.shaper.shapeRun(face, paragraph, run, .{}),
+            fixture.shaper.shapeRun(face, &paragraph, run, .{}),
         );
     }
 }
 
 test "a paragraph runs only the segmentation passes it was asked for" {
-    // The gate on M6. Every pass costs a walk of libunibreak and a byte per
-    // code unit kept for the paragraph's life, and a paragraph used for bidi
-    // alone was paying for all three.
     const text = "one two \u{5D0}\u{5D1} three";
 
-    const all = try ztypeset.Paragraph.init(text, .{});
+    const all = try ztypeset.Paragraph.init(std.testing.allocator, text, .{});
     defer all.deinit();
     try std.testing.expectEqual(
-        @as(u32, @intCast(@backingInt(ztypeset.Segmentation.all))),
+        ztypeset.Segmentation.all,
         all.segmentation(),
     );
     try std.testing.expectEqual(text.len, all.lineBreaks().len);
@@ -4794,16 +4760,11 @@ test "a paragraph runs only the segmentation passes it was asked for" {
 
     // One pass: the array asked for is identical to the one the full
     // paragraph produced, and the other two do not exist.
-    const lines_only = try ztypeset.Paragraph.init(text, .{
-        .segmentation = ztypeset.segmentation(&.{.lines}),
+    const lines_only = try ztypeset.Paragraph.init(std.testing.allocator, text, .{
+        .segmentation = .{ .lines = true },
     });
     defer lines_only.deinit();
-    try std.testing.expect(
-        ztypeset.segmentationHas(lines_only.segmentation(), .lines),
-    );
-    try std.testing.expect(
-        !ztypeset.segmentationHas(lines_only.segmentation(), .words),
-    );
+    try std.testing.expectEqual(ztypeset.Segmentation{ .lines = true }, lines_only.segmentation());
     try std.testing.expectEqualSlices(
         ztypeset.Break,
         all.lineBreaks(),
@@ -4814,8 +4775,8 @@ test "a paragraph runs only the segmentation passes it was asked for" {
 
     // And the pass in the MIDDLE of the mask, which is where an array laid
     // out at a fixed offset would read the wrong one.
-    const words_only = try ztypeset.Paragraph.init(text, .{
-        .segmentation = ztypeset.segmentation(&.{.words}),
+    const words_only = try ztypeset.Paragraph.init(std.testing.allocator, text, .{
+        .segmentation = .{ .words = true },
     });
     defer words_only.deinit();
     try std.testing.expectEqualSlices(
@@ -4827,8 +4788,8 @@ test "a paragraph runs only the segmentation passes it was asked for" {
     try std.testing.expectEqual(@as(usize, 0), words_only.graphemeBreaks().len);
 
     // None at all: the bidi analysis is untouched by the choice.
-    const none = try ztypeset.Paragraph.init(text, .{
-        .segmentation = ztypeset.segmentation(&.{}),
+    const none = try ztypeset.Paragraph.init(std.testing.allocator, text, .{
+        .segmentation = .none,
     });
     defer none.deinit();
     try std.testing.expectEqual(@as(usize, 0), none.lineBreaks().len);
@@ -4844,23 +4805,12 @@ test "a paragraph runs only the segmentation passes it was asked for" {
 
 test "without the grapheme pass a caret has nowhere to move" {
     const text = "abc";
-    const paragraph = try ztypeset.Paragraph.init(text, .{
-        .segmentation = ztypeset.segmentation(&.{.lines}),
+    const paragraph = try ztypeset.Paragraph.init(std.testing.allocator, text, .{
+        .segmentation = .{ .lines = true },
     });
     defer paragraph.deinit();
 
     // Not "jump to the end", which is what an absent array used to mean.
     try std.testing.expectEqual(@as(usize, 1), paragraph.nextGrapheme(1));
     try std.testing.expectEqual(@as(usize, 2), paragraph.previousGrapheme(2));
-}
-
-test "a segmentation bit this build has no name for is refused" {
-    // The same contract as an unknown encoding: a consumer compiled against a
-    // newer header is refused rather than quietly given less than it asked
-    // for. Through the C entry point, because the Zig mask cannot spell it.
-    var handle: *ztypeset.c.Paragraph = undefined;
-    try std.testing.expectEqual(
-        ztypeset.c.Result.invalid_argument,
-        ztypeset.c.ztypesetParagraphCreate("abc", 3, .utf8, .auto, 0x8, &handle),
-    );
 }
