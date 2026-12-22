@@ -1,196 +1,257 @@
-# Design notes
+# ztypeset design
 
-The decisions behind ztypeset's shape, and the reasoning the README states
-only as a conclusion.
+ztypeset binds FreeType and HarfBuzz and joins them to a Zig implementation of
+Unicode's text algorithms. Its facts are here: how it is built, who owns what,
+what it trusts, what the upstreams do that it works around, and how each claim
+is checked.
 
-## The pipeline stops at runs
+## Layers
 
-Correct text goes order → itemise → shape → rasterise. ztypeset does all four
-and then stops. It has no atlas, no justification, no caret model and no rich
-text, because those belong to a layout engine that knows about your UI.
+`ci/layers.zig` is the map the gate holds, lowest first:
 
-What that means concretely: `Paragraph` gives you shaping runs — visual runs
-intersected with script runs, each uniform in direction and script, in visual
-order — and you call `shapeRun` once per run, handing it the paragraph the run
-came from. Nothing here shapes a paragraph for you.
+1. **The externs**, `src/c.zig`: every declaration of `ffi/ztypeset.h`,
+   hand-written.
+2. **The vocabulary**: errors, plain types, the C array to slice conversion.
+3. **Text**: `src/text.zig` (which encoding a slice is in), `src/source.zig` (a
+   paragraph's text and its offsets as UTF-8), `src/script.zig` (UAX #24).
+4. **The allocator bridge**, `src/memory.zig`.
+5. **Fonts and paragraphs**: `src/face.zig`, `src/paragraph.zig`.
+6. **Shaping**, `src/shaper.zig`, and the package, `src/ztypeset.zig`.
 
-Note where the line falls. ztypeset says where a break is permitted; the host
-decides where one happens, because that needs a width and a width is not a
-property of text. Same for the caret: ztypeset says where the grapheme
-boundaries are, the host owns the caret.
+The C boundary in `ffi/` exists because FreeType's `FT_FaceRec` and
+`FT_GlyphSlotRec` are large, nested and conditional on FreeType's configuration
+macros. Mirrored in Zig, a release that moved a field would be silent memory
+corruption; behind a C boundary the C compiler reads the real headers, and only
+small structs of ztypeset's own cross into Zig.
 
-Segmentation is inside the line rather than outside it, and that is a
-deliberate choice rather than an inherited one. ztypeset already owns UAX #9,
-and `Line` takes a code-unit range a host would otherwise have no way to find.
-FreeType, HarfBuzz and SheenBidi implement none of UAX #14 or #29 between them,
-so ztypeset vendors libunibreak and provides break opportunities.
+The package takes no build option but the target and mode, so two packages that
+depend on it get one instance. The tests build a second set of libraries with
+the C under Zig's undefined-behaviour sanitizer, whose runtime Zig links only
+into a compilation that is itself sanitized.
 
-## Why there is a C layer at all
+## The upstreams
 
-Not because Zig cannot call the upstreams. All four expose C APIs and Zig calls
-C natively; `build.zig` installs their headers precisely so you can.
+| | FreeType | HarfBuzz | xenoglyph |
+|---|---|---|---|
+| Version | 2.15.0 (`VER-2-15-0`) | 15.2.0 | 0.6.3 |
+| Released | 2026-10-11 | 2026-11-19 | |
+| Commit | `37515cf56ba3349656049edbed89ffc6f6466f2d` | `ed51d202cfd0c29372d3ee056eb0dc715688a410` | `499a3ff84764b9f3db0c8dabc151cab5136a0d79` |
+| Licence | FreeType License | Old MIT | MIT |
 
-It exists because FreeType's `FT_FaceRec` and `FT_GlyphSlotRec` are large,
-deeply nested, and partly conditional on FreeType's own configuration macros.
-Hand-mirroring those as Zig `extern struct`s would put silent memory corruption
-one re-vendor away. Stopping them at a C boundary means the C compiler checks
-every upstream layout change for free, and only small, flat, ztypeset-owned
-structs ever cross into Zig.
+The newest releases as of 2026-12-21 (their GitHub repositories). `build.zig.zon`
+pins each by hash. HarfBuzz is compiled with `patches/harfbuzz`, one
+upstream commit made after 15.2.0: a constant that Windows' C runtime 10.0.19041
+defines in a way Clang refuses. FreeType is compiled with `patches/freetype`: five
+upstream commits made after 2.15.0, each naming
+its commit, and one fix of ztypeset's own, which belongs upstream too.
 
-So `ffi/ztypeset.h` is scoped to that job. It is not an attempt to re-present
-HarfBuzz to the world under a different name.
+- `0001`: a variation region list's length wraps where `long` is 32 bits, as on
+  Windows, and the reads after it leave the frame.
+- `0002` and `0003`: the autohinter goes on without its reverse character map
+  and reads through null; a hash table loses its nodes when it cannot grow.
+  `src/testing/faults.zig` crashed there on 2.15.0 as released (2026-12-22).
+- `0004`: a leak when a variable font's tuples cannot be allocated.
+- `0005`: a format 4 character map read past its table.
+- `0006`, not upstream as of 2026-12-22: the signed distance field renderer leaks
+  its shape when an allocation is refused, which the same sweep found.
 
-## Font and Face are separate
+HarfBuzz's pin is the archive of its `src/` tree alone, by git tree id: the
+whole archive holds a symbolic link, which `zig fetch` cannot create on Windows without a privilege.
 
-`Font` is one parsed font image; `Face` is that font at one size. Both
-upstreams split the same way (`hb_face_t`/`hb_font_t`, `FT_Face`/`FT_Size`).
-Collapsing them into one handle would make four sizes four full parses.
+What compiles is an explicit list in `build.zig`, never a glob, and only headers
+whose implementation is in it are installed; `src/testing/headers.zig` links
+every function they declare.
 
-The measured cost of each arrangement is in [measurements.md](measurements.md).
-What the split cannot save is structural rather than measured: `FT_Size`
-carries the interpreter state and every scaled metric, so it is per size
-whatever you do, while `hb_font_t` is a thin scaling wrapper over an
-`hb_face_t` that owns the parse and lazily loads the OpenType tables. Sharing
-the `Font` is therefore nearly all of the HarfBuzz saving and only part of the
-FreeType one.
+FreeType is reduced: `ffi/ztypeset_ftmodules.h` names the modules and
+`ffi/ztypeset_ftoption.h` includes upstream's options and changes a few. Dropped
+are Type 1, CID, Type 42, PFR, Windows FNT, PCF, BDF, the monochrome rasteriser,
+OT-SVG, zlib (and WOFF with it) and Mac resource forks, with their heuristics
+over untrusted bytes. `ffi/ztypeset_abi.c` fails the build if a switch that is
+off comes back on.
 
-The memory is not the main reason. The split is what puts a size-independent
-question — the family name, the glyph count, whether a character is covered —
-on something that does not have a size, and it is where the variable-font axes
-live.
+Moving a pin: read the release notes between the two versions, change the url
+and hash, drop the patches the release has, compare the source and header lists
+with the new tree, update the versions `src/testing/layout.zig` asserts, and run
+the gate. A golden result that moved is a changed layout for every consumer:
+read it before accepting it.
 
-Its one real cost is the glyph slot: FreeType keeps exactly one per `FT_Face`,
-so faces of a font share it. Rather than widen the bitmap-borrow rule from
-"this face" to "any face of this font", `renderGlyph` copies the glyph out of
-the slot into a buffer the face owns. That is not defensive: `ft_smooth_render`
-frees the slot's previous buffer before allocating the next
-(`src/smooth/ftsmooth.c:589`), and `FT_Load_Glyph` frees it too, so a borrowed
-pointer really is freed by the next load through any sibling. The copy is one
-memcpy of a few hundred bytes against a rasterisation measured in microseconds,
-the buffer is reused so steady state still allocates nothing, and the rule got
-narrower rather than wider. It also lets ztypeset promise a tightly packed,
-top-down bitmap, so a consumer cannot render upside down by ignoring FreeType's
-signed pitch.
+## Handles
 
-No handle has a destruction order: whichever of a pair is released second frees
-what they share. That covers the library too, which is the one place it is not
-free — `FT_Done_Library` destroys every face still registered with it, so a
-library released first would leave its fonts reading freed memory. ztypeset
-counts live fonts and defers the library's own teardown instead, for one
-`size_t` and one `bool` per handle. The alternative was a rule that only a
-comment could state and only a caller could keep, whose violation was a
-use-after-free rather than an error code.
+`Font` is one parsed image and `Face` is that font at one size, as both
+upstreams divide them (`hb_face_t` and `hb_font_t`, `FT_Face` and `FT_Size`), so
+a second size costs a size and not a parse.
+
+FreeType keeps one glyph slot per `FT_Face`, which faces of a font share, and
+the next load through any of them frees what it held. `renderGlyph` therefore
+copies the glyph into a buffer its face owns, tightly packed and top-down. The
+pixels are valid until the next `renderGlyph` on the same face, whatever its
+siblings do.
+
+There is no destruction order. `FT_Done_Library` frees every face registered
+with it, so a library released first would leave its fonts reading freed memory;
+each handle counts what is alive under it and the last release frees.
+
+A handle is released once. A second release reads freed memory, and nothing can
+say so without reading it.
+
+## Threads
+
+- A `Library`, its fonts and their faces belong to one thread. Use a library per
+  thread.
+- A `Shaper` runs one call at a time.
+- A `Paragraph` and a `Line` are immutable and readable from any thread.
+- `setAllocator` changes process-wide state without a lock: call it before other
+  threads use ztypeset. The allocator itself must be thread-safe if they do.
+
+## Text
+
+The algorithms are xenoglyph's, in place of SheenBidi 3.0.0 and libunibreak 7.0.
+Failures on the Unicode 18.0.0 conformance files, by one harness over both
+(2026-12-22):
+
+| | Cases | C libraries | xenoglyph |
+|---|---|---|---|
+| BidiTest | 770241 | 1514 | 0 |
+| BidiCharacterTest | 91707 | 0 | 0 |
+| LineBreakTest | 19346 | 1179 | 0 |
+| GraphemeBreakTest | 853 | 19 | 0 |
+| WordBreakTest | 1944 | 3 | 0 |
+
+**Runs, not lines.** ztypeset says where a line may break; where one does needs
+a width, which is not a property of text.
+
+**`shapeRun` takes the paragraph.** An offset means something only against the
+buffer it was computed from, and a slice passed with offsets into the whole
+gives text that is almost right. The run carries the direction and script, so
+`ShapeParams` may not, and the text was validated when the paragraph was made,
+so it is not walked again for each run (`ztypesetShaperShapeWellFormed`).
+
+**A line is reordered on its own.** UAX #9 resolves levels over the paragraph
+and applies rules L1 and L2 per line. The difference is the space between two
+right-to-left words, which the paragraph puts in the middle and the line at its
+end.
+
+**A shaping run is a visual run split where the script changes.** Inside a
+right-to-left visual run the pieces come out in reverse.
+
+**Offsets.** xenoglyph works on UTF-8. A UTF-16 or UTF-32 paragraph is
+transcoded once and keeps the map between the two, and every offset reported is
+in the caller's code units. A break is reported per code unit: entry `i` is the
+boundary after unit `i`, and the last entry of `lineBreaks` is always
+`.mandatory`.
+
+**Scripts.** A Common or Inherited character joins the run around it, and a
+closing bracket takes the script its opening one was in, as UAX #24 5.1 and 5.2
+advise.
+
+**Mirroring** (rule L4) is HarfBuzz's, applied when it shapes.
+
+**Malformed text** is `error.InvalidText` in every encoding. HarfBuzz would
+substitute U+FFFD, which hides a corrupt localisation table.
+
+## Allocation
+
+A paragraph and its lines take a `std.mem.Allocator`. The rest goes through
+`setAllocator`:
+
+| | Seam | Scope |
+|---|---|---|
+| FreeType | `FT_MemoryRec` per `FT_Library` | the allocator installed when the `Library` was made |
+| HarfBuzz | four macros, at compile time | process-wide |
+
+Both free with a bare pointer, so each block carries a header of sixteen bytes
+on a 64-bit target: its size, its alignment and which installed allocator made
+it. A free or a grow goes to that allocator, whatever is installed by then, so
+replacing the allocator with live handles is defined. A block released through
+the wrong one, a defect in ztypeset, stops the process with exit code
+`ZTYPESET_EXIT_ALLOCATOR_MISMATCH` (70) rather than corrupt a heap. Each distinct
+allocator installed costs one small `malloc` that is never freed.
+
+A `reallocate` that returns null declines; it does not report failure. ztypeset
+then allocates, copies and frees. HarfBuzz treats a failed allocation as a
+reason to skip optional work, so passing the null on would shape Arabic as
+unjoined letters without an error. A shape during which any allocation was
+refused is `error.OutOfMemory` for the same reason, and what HarfBuzz did
+without stays missing from that font: release the font after one.
+
+HarfBuzz keeps caches for the life of the process, and `-DHB_NO_ATEXIT` keeps it
+from freeing them in an exit handler that could outlive the host's allocator.
+`setAllocator` fills them first (`warmup`), so a counting allocator sees a
+balanced heap. Three need a font: the font functions behind
+`use_freetype_metrics`, one entry per language tag, and the pen of a font with
+a VARC table. Shape one run with each before installing if you count.
+
+## Untrusted input
+
+A font is bytes from anywhere. FreeType and HarfBuzz parse it, and both are
+fuzzed continuously by OSS-Fuzz (`projects/freetype2`, `projects/harfbuzz`; read
+2026-08-31). ztypeset adds:
+
+- every entry point refuses a null handle, an empty buffer, a range outside its
+  text or inside a character, and a scalar that is not finite;
+- a font longer than HarfBuzz's 32-bit blob length is refused, not truncated;
+- a glyph whose bitmap would be over `Library.setMaxBitmap` is
+  `error.BitmapTooLarge`, computed from the outline before FreeType allocates or
+  draws it: a font chooses its own outlines, and at an ordinary size one glyph
+  can otherwise ask for a gigabyte;
+- a paragraph's UTF-8 is held to `Paragraph.Options.limit`. The analysis takes
+  up to 32 bytes of working memory for each byte of text.
+
+`src/testing/fuzz.zig` drives mutated fonts through loading, shaping and drawing
+and arbitrary text through a paragraph and its lines. `src/testing/faults.zig`
+refuses every allocation once. This is evidence, not proof: sign the fonts you
+fetch.
+
+`createFont` takes a `[]const u8` and not an untrusted-input wrapper because
+nothing in ztypeset reads the bytes itself; they go to the parsers whole.
 
 ## Determinism
 
-Shaping the same string with the same build produces the same glyphs on every
-machine. Three things had to be done for that to be true.
+- HarfBuzz fills an unset language from the process locale. ztypeset sets it to
+  `und` for the guess and clears it after, and compiles with
+  `-DHB_NO_SETLOCALE`, which covers the autohinter's own use.
+- `FT_Init_FreeType` reads `FREETYPE_PROPERTIES`. ztypeset uses `FT_New_Library`
+  and does not call the function that reads it.
+- HarfBuzz reads `HB_SHAPER_LIST`, `HB_FONT_FUNCS` and `HB_FACE_LOADER`.
+  `-DHB_NO_GETENV` stops it, and the suite runs with all three set to values
+  that would change its results (`tests/environment.c`).
 
-**The process locale is ignored, on both paths that could read it.**
-HarfBuzz's `guess_segment_properties` fills an unset language from
-`setlocale(LC_CTYPE, NULL)`, so out of the box two machines shape differently.
-ztypeset seeds the buffer so it cannot, and applies language-specific features
-only when you pass a language explicitly. The second path is not shaping at
-all: the autohinter shapes each script's blue-zone strings through HarfBuzz and
-does let it guess, so hinting could read the locale where shaping cannot. It
-does not, because `build.zig` passes `-DHB_NO_SETLOCALE` and `hb_setlocale` is
-then the literal `"C"` — which was already true from the absence of
-`HAVE_NEWLOCALE`, and is now a define rather than an absence.
+## What the upstreams do
 
-**`FREETYPE_PROPERTIES` is ignored.** `FT_Init_FreeType` reads that environment
-variable and lets it change the TrueType interpreter version and the
-autohinter. ztypeset does not call the function that does it.
+Behaviour a caller or a new pin can trip on; each was found by running the code.
 
-**HarfBuzz's three are ignored too.** It reads `HB_SHAPER_LIST`,
-`HB_FONT_FUNCS` and `HB_FACE_LOADER`, and two of them changed what ztypeset
-rendered: with `HB_SHAPER_LIST=fallback` five golden tests failed — standard
-ligatures stopped applying, and moving a variation axis stopped moving the
-shaped result. `HB_FONT_FUNCS=ft` leaked 216 bytes, because hb-ft's font funcs
-open an `FT_Face` from an `FT_Library` ztypeset neither owns nor frees. The
-build passes `-DHB_NO_GETENV`, which makes `getenv` return null inside
-HarfBuzz.
+**FreeType**
 
-All three are recorded with file and line in [UPSTREAM.md](../UPSTREAM.md), and
-all three have a test — the suite and the C smoke test each run a second time
-with the variables set to hostile values.
+- Face metrics are rounded to whole pixels and glyph metrics are not
+  (`GRID_FIT_METRICS`): 18.0 and 18.5 pixels report the same line height.
+- `FT_Set_Var_Design_Coordinates` updates the design metrics and not the scaled
+  ones, so `setVariations` sets each face's size again.
+- The SDF renderer reports 255 grey levels where the others report 256. Both use
+  the whole byte.
+- A subpixel bitmap counts its width (or its height) in samples. `GlyphBitmap`
+  is in pixels in every format, and `pitch * height` is the buffer.
+- `underlinePosition` is the middle of the stroke in `FaceMetrics` and its top
+  edge in `Face.metric`, which is HarfBuzz's.
+- The autohinter takes its coverage from GSUB (`FT_CONFIG_OPTION_USE_HARFBUZZ`):
+  a glyph only shaping reaches, such as an Arabic medial form, is otherwise
+  hinted against no script. This is why `freetype` needs `harfbuzz` at link time.
+- Bitmap strikes (CBDT, sbix) need libpng and are not decoded.
 
-## Thread safety
+**HarfBuzz**
 
-FreeType's `FT_Library` and `FT_Face` are not internally synchronised, and that
-propagates:
+- `hb_face_create` returns a face with no tables for bytes it refuses, and shapes
+  everything as `.notdef`. ztypeset uses `hb_face_create_or_fail`.
+- `hb_ft_font_set_funcs` opens an `FT_Face` of its own; `hb_ft_font_create` uses
+  the one it is given, with hinting off unless its load flags are set.
+- `hb_ft_font_changed` does not carry variation coordinates in this
+  configuration, so ztypeset sets them on the font itself.
 
-- A `Library`, every `Font` from it and every `Face` from those belong to one
-  thread. The faces of a font share its `FT_Face` and its one glyph slot, so
-  they are not independent even though they are separate handles. Use one
-  library per thread rather than sharing behind a lock — that is FreeType's own
-  advice, and a lock would serialise rasterisation across the process.
-- `renderGlyph` returns pixels the face owns, copied out of that shared slot,
-  valid until the next `renderGlyph` on the same face. Nothing else disturbs
-  them — not shaping, not measuring, not a sibling face.
-- A `Shaper` handles one call at a time; give each thread its own.
-- `Paragraph` touches FreeType not at all. Once built it is immutable and
-  readable from several threads.
-- The installed allocator is process-wide and must be thread-safe if ztypeset
-  is used from more than one thread.
-- Installing one is start-up, not an operation. `setAllocator` mutates a
-  process-wide registry with no synchronisation of its own, so call it once
-  before any other thread is using ztypeset. A thread-safe allocator does not
-  cover the install itself. That restriction is the allocator's alone:
-  everything else ztypeset keeps process-wide and writes after start-up is
-  atomic, so the per-thread rules above are all the drawing path imposes.
+## The declarations, held to the header
 
-## Validation at the boundary
-
-Two of the four upstreams are continuously fuzzed upstream and two are not, and
-the two that are not parse the text rather than the font.
-[SECURITY.md](../SECURITY.md) carries that table, with what was checked and
-when; it is not repeated here, because a fact written in two documents is a
-fact that can go stale in one of them while the other still reads as current.
-
-What ztypeset does about it:
-
-- **Not adding holes of its own** — null and size checks at every entry point,
-  overflow-checked arithmetic in the allocator and the array helper, and
-  refusing a font larger than HarfBuzz's `unsigned int` blob length rather than
-  truncating it.
-- **Validating the text before either library sees it**, in whichever of the
-  three encodings it arrived in. HarfBuzz substitutes U+FFFD for malformed
-  input and SheenBidi has its own recovery. Reasonable for a text editor, wrong
-  for an engine reading a localisation table, where malformed input means the
-  table is corrupt. ztypeset returns `InvalidText`. Text enters once: a
-  `Paragraph` validates and copies it, and `shapeRun` therefore does not walk
-  it again per run.
-- **Turning failures into typed errors**, and separating "this format is not
-  compiled in" from "these bytes are broken" — the first tells you to re-cook,
-  the second to go looking for corruption.
-
-This does not make hostile fonts safe to load. The suite sweeps truncated
-prefixes and byte mutations and finds no crash, but it is a sample, not a
-proof. If you load fonts from untrusted sources, put a signature around them.
-
-## Build hygiene
-
-- Source lists are explicit, never globs — a re-vendor cannot silently change
-  what compiles. HarfBuzz's own `harfbuzz.cc` amalgam is deliberately not used
-  for the same reason.
-- FreeType's configuration lives in `ffi/`, not `libs/`, so the vendored trees
-  stay byte-identical to upstream and `ci/verify-vendor.sh` can prove it.
-- No `-fno-access-control`. Zig's C sanitizer is opt-in rather than tied to
-  `optimize`, and ztypeset's own Debug runs ask for it. A library that turns it
-  on by default forces its runtime into every consumer's link — a consumer who
-  writes `b.dependency("ztypeset", .{})` and forgets to forward `optimize`
-  otherwise gets `undefined symbol: __ubsan_handle_*`, which names nothing they
-  can act on.
-- Only headers whose implementation is actually compiled are installed. A
-  header for a module ztypeset leaves out would compile for a consumer and then
-  fail at link; `FT_Stroker_New` was the one that made the point.
-- A shared build compiles with `-fvisibility=hidden`, so the upstream symbols
-  statically inside it stay internal instead of being exported alongside
-  ztypeset's own. What remains beyond ztypeset's entry points is FreeType's
-  public API, which upstream marks `visibility("default")` itself; if you load
-  a shared ztypeset beside a system FreeType, link statically or add a version
-  script. `ci/measurements.sh` prints the exact counts rather than this page
-  quoting one: a macOS `.dylib`, a Linux `.so` and a Windows `.dll` do not
-  export the same set.
-- `-fno-exceptions`/`-fno-rtti` are off under the MSVC ABI, where disabling
-  them through Clang flags is a known source of header errors.
+`src/testing/abi.zig` translates `ffi/ztypeset.h`, in the tests only, and
+compares it with `src/c.zig` at compile time in both directions: every function,
+struct field and enumerator. `ztypesetAbiLayout` reports the sizes and offsets
+the C compiler chose, and `ztypesetAbiProbe` writes a different value into every
+field, which is what catches two fields of one type swapped.
+`ffi/ztypeset_abi.c` asserts what the boundary assumes of the upstream types.
+`ci/coverage.zig` holds every entry point to a Zig caller and a null call.

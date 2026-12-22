@@ -14,19 +14,56 @@ header describes.
 
 ### Breaking
 
-- The `shared` and `sanitize_c` build options and `ztypeset.options` are gone: a
-  package's options make a second instance of it for each set of arguments. The
-  tests build the sanitized libraries themselves.
+- Paragraphs, their lines, scripts and breaks are Zig over xenoglyph 0.6.3, at
+  Unicode 18.0, where they were C over SheenBidi 3.0.0 and libunibreak 7.0.
+  Results differ where Unicode did.
+- `Paragraph.init` takes the allocator first: `Paragraph.init(gpa, text, .{})`.
+  `Paragraph.line` allocates from it, not through `setAllocator`. The errors of
+  both are `Paragraph.Error`.
+- `Paragraph.Options.segmentation` is a packed struct, `.{ .lines = true }`,
+  `.all` or `.none`, where it was a mask. The functions `segmentation` and
+  `segmentationHas` are gone: read `paragraph.segmentation().lines`.
+- `Shaper.shapeRun` takes a `*const Paragraph`.
+- The C API has no paragraphs. Gone from `ztypeset.h` are the
+  `ztypesetParagraph*` and `ztypesetLine*` functions, `ztypesetShaperShapeRun`,
+  the run, segmentation, break and base direction types,
+  `ztypesetSheenbidiVersion`, `ztypesetUnibreakVersion` and
+  `ZTYPESET_RESULT_BIDI_FAILED`, with their Zig counterparts `sheenbidiVersion`,
+  `unibreakVersion` and `error.BidiFailed`. `ZTYPESET_RESULT_BUFFER_TOO_SMALL`
+  is 9. A C host brings its own analysis and shapes with
+  `ztypesetShaperShape`.
+- `ZtypesetAbiLayout` and `ZtypesetAbiProbe` lost the fields of those types.
+- A glyph whose bitmap would take more than 16 MiB is `error.BitmapTooLarge`.
+  `Library.setMaxBitmap` moves the limit.
+- The `shared` and `sanitize_c` build options, `ztypeset.options` and
+  `ztypeset.pins` are gone: a package's options make a second instance of it for
+  each set of arguments. The versions linked are `freetypeVersion` and
+  `harfbuzzVersion`. The `sheenbidi` and `unibreak` artifacts are gone.
 - Requires Zig 0.17.1.
 
-### Fixed
+### Added
 
-- **libunibreak links as one object.** Five of its tables (East Asian width,
-  emoji, grapheme break, Indic conjunct break, word break) are built into the
-  unit that reads them, as libunibreak's own build does, and are no longer
-  units of their own too: compiled twice, `ub_is_op_east_asian` was defined
-  twice, and a link of the library's objects together, as a cross compile to
-  x86_64 Linux makes, refused it (`ld.lld: duplicate symbol`).
+- `Library.setMaxBitmap`, and in C `ztypesetLibrarySetMaxBitmap`,
+  `ZTYPESET_MAX_BITMAP_DEFAULT` and `ZTYPESET_RESULT_BITMAP_TOO_LARGE`: the most
+  bytes a glyph's bitmap may take, checked before FreeType allocates it.
+- `Paragraph.Options.limit`, the most bytes of UTF-8 a paragraph may take.
+- `Paragraph.text`: its copy of the text, a `Text` over the three encodings.
+- `ztypesetShaperShapeWellFormed`: a range of text the caller has validated,
+  shaped without walking it again.
+- Fuzz tests over fonts and text, and tests that refuse every allocation once.
+
+### Changed
+
+- FreeType is 2.15.0, from 2.14.3, and HarfBuzz 15.2.0, from 14.4.0. Zig fetches
+  both by hash; the package no longer carries their sources. Five fixes FreeType
+  made after 2.15.0, and one of ztypeset's own, are applied to it
+  (`patches/freetype`), and one HarfBuzz made after 15.2.0 (`patches/harfbuzz`).
+- Running out of memory while loading a font, shaping or drawing is
+  `error.OutOfMemory`, where a font could be reported as `error.BadFont` and a
+  run shaped without its layout tables could be returned as a success.
+- `warmup` also fills the caches HarfBuzz builds to measure colour and
+  emboldened glyphs.
+- The design notes are one document, `docs/design.md`.
 
 ## [0.3.0] - 2026-10-17
 
