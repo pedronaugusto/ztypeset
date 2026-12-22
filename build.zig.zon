@@ -7,7 +7,7 @@
         "build.zig",
         "build.zig.zon",
         "ffi",
-        "libs",
+        "patches",
         "src",
         "CHANGELOG.md",
         "LICENSE",
@@ -32,6 +32,20 @@
         .xenoglyph = .{
             .url = "git+https://github.com/pedronaugusto/xenoglyph?ref=v0.6.3#499a3ff84764b9f3db0c8dabc151cab5136a0d79",
             .hash = "xenoglyph-0.6.3-YKXZldERVABrnElqKXm5llsRz36YTy6jVlCqX4Bs_ezF",
+        },
+        .freetype = .{
+            .url = "git+https://github.com/freetype/freetype?ref=VER-2-15-0#37515cf56ba3349656049edbed89ffc6f6466f2d",
+            .hash = "N-V-__8AAH-MrwAf0TyUzzZD5HQjeEj7gW-BmhiGMR0yAzrJ",
+        },
+        // The git tree of `src/` at tag 15.2.0 (commit ed51d202cfd0c29372d3ee056eb0dc715688a410).
+        // The whole archive holds a symbolic link, which Windows needs a right to create.
+        .harfbuzz = .{
+            .url = "https://github.com/harfbuzz/harfbuzz/archive/8de45f0f49ee7df51a8e25eab72fb9c6b8036d2c.tar.gz",
+            .hash = "N-V-__8AADKOeACobuJD-5zsUjsREkOlkiHs-rPq2L8t6TZk",
+        },
+        .retrofit = .{
+            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.1.1#3424583b866bddae13577437c7a5ed054b69444b",
+            .hash = "retrofit-0.1.1-5ZQtkT35AADoLBeZbCoxY6Id--88yEM10tFlQEvKb-8G",
         },
     },
 }

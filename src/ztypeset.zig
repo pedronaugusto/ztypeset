@@ -14,9 +14,6 @@ const face_mod = @import("face.zig");
 const shaper_mod = @import("shaper.zig");
 const paragraph_mod = @import("paragraph.zig");
 
-/// The vendored upstreams, pinned. One home; see src/pins.zig.
-pub const pins = @import("pins.zig");
-
 //=============================================================================
 // Public surface
 //=============================================================================

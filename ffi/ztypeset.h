@@ -172,6 +172,9 @@ typedef enum ZtypesetResult {
   ZTYPESET_RESULT_SHAPE_FAILED = 8,
   /// A caller-provided output buffer was too small.
   ZTYPESET_RESULT_BUFFER_TOO_SMALL = 9,
+  /// The glyph's bitmap would take more bytes than the library's limit; see
+  /// ztypesetLibrarySetMaxBitmap.
+  ZTYPESET_RESULT_BITMAP_TOO_LARGE = 10,
 } ZtypesetResult;
 
 /// Static, never-NULL description of a result code. Borrowed; do not free.
@@ -585,7 +588,7 @@ ZTYPESET_API ZtypesetResult ztypesetFontSelectCharmapEncoding(ZtypesetFont*
 /// the font records as its DEFAULT -- "draw this pair with the base
 /// character's own glyph", stored with no glyph of its own -- returns the base
 /// character's glyph, which FreeType looks up through the Unicode cmap for you
-/// (libs/freetype/src/sfnt/ttcmap.c, tt_cmap14_char_var_index).
+/// (FreeType's src/sfnt/ttcmap.c, tt_cmap14_char_var_index).
 ///
 /// So the answer is nonzero exactly when this font draws this exact sequence,
 /// and 0 for all three ways it does not: no format-14 subtable, no record for
@@ -871,7 +874,7 @@ ZTYPESET_API ZtypesetResult ztypesetFaceMetrics(const ZtypesetFace* face,
 ///
 /// * ZTYPESET_METRIC_HORIZONTAL_ASCENDER prefers OS/2's sTypoAscender when the
 /// font sets the USE_TYPO_METRICS bit in fsSelection, and falls back to `hhea`
-/// otherwise (libs/harfbuzz/src/hb-ot-metrics.cc). That is the rule modern text
+/// otherwise (HarfBuzz's src/hb-ot-metrics.cc). That is the rule modern text
 /// stacks follow. ZtypesetFaceMetrics::ascender is `hhea` unconditionally,
 /// because that is what FreeType scales onto the FT_Size. A font that sets the
 /// bit and disagrees between the two tables will report two different ascenders
@@ -879,7 +882,7 @@ ZTYPESET_API ZtypesetResult ztypesetFaceMetrics(const ZtypesetFace* face,
 /// ZTYPESET_METRIC_UNDERLINE_OFFSET is `post`'s own number, which is the TOP
 /// edge of the stroke. ZtypesetFaceMetrics::underline_position is the CENTRE:
 /// FreeType subtracts half the thickness to convert the TrueType meaning to its
-/// own (libs/freetype/src/sfnt/sfobjs.c). The two differ by half the underline
+/// own (FreeType's src/sfnt/sfobjs.c). The two differ by half the underline
 /// thickness in every TrueType font, and a caller drawing a rectangle wants to
 /// know which edge it has. * Every value is in pixels at this face's current
 /// size, positive upward, with the font's own sign conventions kept: a
@@ -1129,6 +1132,10 @@ ZTYPESET_API void ztypesetShaperDestroy(ZtypesetShaper* shaper);
 /// borrowed, and ztypeset has no way to know it is the same buffer it saw last
 /// time. For text already known to be well-formed use
 /// ztypesetShaperShapeWellFormed, which does not walk it.
+///
+/// ZTYPESET_RESULT_OUT_OF_MEMORY when any allocation was refused on the way,
+/// since HarfBuzz otherwise shapes on without the tables it had no memory for.
+/// It does not ask for them again: destroy the font after one.
 ///
 /// `length`, `run_offset`, `run_length` and every cluster value are in
 /// `encoding`'s code units. Cluster values index `text` -- the whole buffer,
@@ -1618,6 +1625,19 @@ ZTYPESET_API ZtypesetResult ztypesetFaceDecomposeOutline(ZtypesetFace* face,
 ZTYPESET_API ZtypesetResult ztypesetLibrarySetSdfSpread(ZtypesetLibrary*
                                                         library,
                                                uint32_t spread);
+
+/// The bitmap limit a library is created with: 16 MiB, a 4096 by 4096 glyph.
+#define ZTYPESET_MAX_BITMAP_DEFAULT ((size_t)16u << 20)
+
+/// The most bytes one rendered glyph may take. A font's outlines are its own
+/// data, so at a size the caller chose one glyph can still ask for a gigabyte.
+/// ztypesetFaceRenderGlyph refuses a glyph over the limit with
+/// ZTYPESET_RESULT_BITMAP_TOO_LARGE before allocating or drawing it. Applies
+/// to every face made from this library. 0 is
+/// ZTYPESET_RESULT_INVALID_ARGUMENT.
+ZTYPESET_API ZtypesetResult ztypesetLibrarySetMaxBitmap(ZtypesetLibrary*
+                                                        library,
+                                                        size_t max_bytes);
 
 /// Number of faces inside a font image, which is 1 for a plain TTF or OTF and
 /// more for a TrueType collection (.ttc).

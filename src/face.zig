@@ -79,6 +79,14 @@ pub const Library = struct {
         try err.check(c.ztypesetLibrarySetSdfSpread(self.handle, spread));
     }
 
+    /// The most bytes one rendered glyph may take, over which
+    /// `Face.renderGlyph` is `error.BitmapTooLarge`. 16 MiB unless set: a font
+    /// decides how large its glyphs are, whatever size a face has. Zero is
+    /// `error.InvalidArgument`.
+    pub fn setMaxBitmap(self: Library, max_bytes: usize) err.Error!void {
+        try err.check(c.ztypesetLibrarySetMaxBitmap(self.handle, max_bytes));
+    }
+
     /// Number of faces in a font image: 1 for a plain TTF or OTF, more for a
     /// TrueType collection. `createFont`'s index must be below this.
     pub fn countFaces(self: Library, bytes: []const u8) err.Error!u32 {

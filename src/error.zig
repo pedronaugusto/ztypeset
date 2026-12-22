@@ -24,6 +24,9 @@ pub const Error = error{
     ShapeFailed,
     /// The destination buffer was too small.
     BufferTooSmall,
+    /// The glyph's bitmap would be over the library's limit; see
+    /// `Library.setMaxBitmap`.
+    BitmapTooLarge,
     /// A result code this build does not know, which means the library is
     /// newer than the declarations compiled against it.
     UnknownResult,
@@ -48,6 +51,7 @@ pub fn check(result: c.Result) Error!void {
         .render_failed => Error.RenderFailed,
         .shape_failed => Error.ShapeFailed,
         .buffer_too_small => Error.BufferTooSmall,
+        .bitmap_too_large => Error.BitmapTooLarge,
         _ => Error.UnknownResult,
     };
 }

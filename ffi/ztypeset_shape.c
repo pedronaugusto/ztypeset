@@ -217,7 +217,7 @@ static ZtypesetResult shapeInto(ZtypesetShaper* shaper, ZtypesetFace* face,
   //
   // Set here with the rest of the buffer's properties rather than once at
   // creation. hb_buffer_t::clear() does not reset flags today
-  // (libs/harfbuzz/src/hb-buffer.cc), so once would be enough -- but buffer
+  // (its src/hb-buffer.cc), so once would be enough -- but buffer
   // configuration having one home is what makes that a fact this file does
   // not have to depend on.
   hb_buffer_set_flags(buffer,
@@ -265,13 +265,17 @@ static ZtypesetResult shapeInto(ZtypesetShaper* shaper, ZtypesetFace* face,
     return ZTYPESET_RESULT_OUT_OF_MEMORY;
   }
 
+  const size_t refusals = ztypesetRefusals();
   hb_shape(font, buffer,
            shaper->features.count == 0u
                ? NULL
                : (const hb_feature_t*)shaper->features.data,
            (unsigned int)shaper->features.count);
 
-  if (!hb_buffer_allocation_successful(buffer)) {
+  // HarfBuzz shapes on without a table or a plan it had no memory for: Arabic
+  // comes out unjoined, and the buffer reports no failure.
+  if (!hb_buffer_allocation_successful(buffer) ||
+      refusals != ztypesetRefusals()) {
     return ZTYPESET_RESULT_OUT_OF_MEMORY;
   }
 
@@ -482,6 +486,31 @@ ZtypesetResult ztypesetShaperExtents(const ZtypesetShaper* shaper,
 // Warm-up
 //===----------------------------------------------------------------------===//
 
+static hb_bool_t warmPaint(hb_font_t* font, void* font_data,
+                           hb_codepoint_t glyph, hb_paint_funcs_t* funcs,
+                           void* paint_data, unsigned int palette,
+                           hb_color_t foreground, void* user_data) {
+  (void)font_data;
+  (void)palette;
+  (void)foreground;
+  (void)user_data;
+  hb_paint_push_clip_glyph(funcs, paint_data, glyph, font);
+  hb_paint_pop_clip(funcs, paint_data);
+  return 0;  // So that the measuring goes on to draw it.
+}
+
+static hb_bool_t warmDraw(hb_font_t* font, void* font_data,
+                          hb_codepoint_t glyph, hb_draw_funcs_t* funcs,
+                          void* draw_data, void* user_data) {
+  (void)font;
+  (void)font_data;
+  (void)glyph;
+  (void)funcs;
+  (void)draw_data;
+  (void)user_data;
+  return 1;
+}
+
 void ztypesetWarmup(void) {
   // HarfBuzz builds several singletons on first use and NEVER frees them in
   // this build. Upstream would free them from an atexit handler, but only
@@ -501,7 +530,7 @@ void ztypesetWarmup(void) {
   // allocator, so what that allocator then sees is ztypeset's actual working
   // set. ztypeset's own allocator-balance test depends on exactly this.
   //
-  // Each of the five below was found by running that test and reading the
+  // Each of these was found by running that test and reading the
   // stack of what it reported, rather than by guessing from the source.
 
   // The list of compiled-in shapers (hb-shape.cc).
@@ -535,8 +564,20 @@ void ztypesetWarmup(void) {
   // first time any font is pointed at hb-ot-font, which ztypeset does for every
   // face; an empty font is enough to trigger it and owns nothing.
   hb_font_t* probe = hb_font_create(hb_face_get_empty());
-  if (probe != NULL) {
-    hb_ot_font_set_funcs(probe);
-    hb_font_destroy(probe);
-  }
+  if (probe == NULL) return;
+  hb_ot_font_set_funcs(probe);
+
+  // The sinks that measure a glyph by painting or drawing it, for a colour
+  // font and for synthetic bold (hb-paint-extents.cc, hb-draw.cc,
+  // hb-outline.cc). Measuring one emboldened glyph whose font clips to a glyph
+  // uses all four.
+  hb_font_funcs_t* funcs = hb_font_funcs_create();
+  hb_font_funcs_set_paint_glyph_or_fail_func(funcs, warmPaint, NULL, NULL);
+  hb_font_funcs_set_draw_glyph_or_fail_func(funcs, warmDraw, NULL, NULL);
+  hb_font_set_funcs(probe, funcs, NULL, NULL);
+  hb_font_funcs_destroy(funcs);
+  hb_font_set_synthetic_bold(probe, 0.1f, 0.1f, 0);
+  hb_glyph_extents_t extents;
+  (void)hb_font_get_glyph_extents(probe, 0u, &extents);
+  hb_font_destroy(probe);
 }

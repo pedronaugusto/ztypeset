@@ -202,7 +202,7 @@ fn withExtraCmapSubtable(
     // requires and which is load-bearing here rather than tidiness. FreeType
     // chooses a face's default charmap by walking the list BACKWARDS and
     // taking the last one whose encoding is Unicode
-    // (find_unicode_charmap, libs/freetype/src/base/ftobjs.c) -- and platform
+    // (find_unicode_charmap, FreeType's src/base/ftobjs.c) -- and platform
     // 0 is Apple Unicode, so a (0,5) record appended at the end becomes the
     // default charmap. Its format-14 char_index answers 0 for everything, so
     // the font's ordinary lookups all return .notdef while the variation
@@ -336,7 +336,7 @@ pub fn withSymbolCmap(
     for (glyphs) |glyph| try put16(&sub, gpa, glyph);
 
     // Platform 3, encoding 0 is the pair FreeType reads as
-    // FT_ENCODING_MS_SYMBOL (tt_get_cmap_info, libs/freetype/src/sfnt/ttcmap.c).
+    // FT_ENCODING_MS_SYMBOL (tt_get_cmap_info, FreeType's src/sfnt/ttcmap.c).
     return withExtraCmapSubtable(gpa, ttf, 3, 0, sub.items);
 }
 

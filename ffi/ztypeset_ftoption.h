@@ -8,7 +8,7 @@
  * documents customisation as "copy ftoption.h and change it", which would leave
  * ~1000 lines of derived upstream in this repository to re-merge on every
  * re-vendor. Including upstream's file and adjusting the handful of macros that
- * matter keeps libs/ pristine and keeps this file readable, and it inherits any
+ * matter keeps the upstream tree as published and keeps this file readable, and it inherits any
  * new default upstream adds instead of silently pinning an old one.
  */
 

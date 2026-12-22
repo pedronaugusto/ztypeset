@@ -174,6 +174,10 @@ void ztypesetSetErrorDetail(const char* detail);
 /// the detail on the way through.
 ZtypesetResult ztypesetFromFtError(FT_Error error);
 
+/// How many allocations this thread has been refused. Read before a call and
+/// after it: an upstream that ran out of memory does not always say so.
+size_t ztypesetRefusals(void);
+
 //===----------------------------------------------------------------------===//
 // Text
 //
@@ -288,6 +292,11 @@ struct ZtypesetLibrary {
   ZtypesetAllocatorId allocator;
 
   FT_Library ft;
+
+  /// The half-width of the distance field FreeType's `sdf` property holds, and
+  /// the most bytes one rendered glyph may take.
+  uint32_t sdf_spread;
+  size_t max_bitmap;
 
   /// Fonts still alive, and whether the caller has asked for this library to
   /// go -- the same pair ZtypesetFont keeps for its faces, one level up.

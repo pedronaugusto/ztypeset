@@ -1,9 +1,9 @@
 //! Bridges a Zig `std.mem.Allocator` onto ztypeset's allocator seam.
 //!
 //! This is a thinner bridge than it would otherwise be, because the C side
-//! already does the hard part. FreeType, HarfBuzz and SheenBidi all free with
-//! a bare pointer, and Zig's allocator interface needs a size and an alignment
-//! back; `ffi/ztypeset_core.c` records both in a header ahead of every block and
+//! already does the hard part. FreeType and HarfBuzz free with a bare pointer,
+//! and Zig's allocator interface needs a size and an alignment back;
+//! `ffi/ztypeset_core.c` records both in a header ahead of every block and
 //! hands them to `deallocate`, so nothing here has to keep a side table or
 //! pad allocations of its own.
 //!

@@ -42,6 +42,7 @@ pub const Result = enum(c_int) {
     render_failed = 7,
     shape_failed = 8,
     buffer_too_small = 9,
+    bitmap_too_large = 10,
     _,
 };
 
@@ -451,6 +452,7 @@ pub extern fn ztypesetAbiProbe(out: *AbiProbe) void;
 pub extern fn ztypesetLibraryCreate(out: **Library) Result;
 pub extern fn ztypesetLibraryDestroy(library: ?*Library) void;
 pub extern fn ztypesetLibrarySetSdfSpread(library: *Library, spread: u32) Result;
+pub extern fn ztypesetLibrarySetMaxBitmap(library: *Library, max_bytes: usize) Result;
 pub extern fn ztypesetLibraryCountFaces(library: *Library, data: [*]const u8, size: usize, out: *u32) Result;
 
 pub extern fn ztypesetFontCreateFromMemory(

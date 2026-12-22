@@ -4,10 +4,10 @@
   "sources": ["src"],
   "test_roots": ["src/tests.zig"],
   "test_dependencies": ["fonts", "shakedown", "upstream_h", "ztypeset_h"],
-  "binary": ["libs/**", "tests/fonts/**"],
+  "binary": ["patches/**", "tests/fonts/**"],
   "shipped": {
     "ffi": "the C boundary, which build() compiles",
-    "libs": "the upstream sources, which build() compiles",
+    "patches": "fixes since the FreeType and HarfBuzz releases, which build() applies to them",
     "LICENSES.md": "the licences of the upstreams a build links"
   },
   "docs": {
@@ -21,6 +21,9 @@
       "region": "wrapping",
       "want_import": false
     }
+  },
+  "fuzz": {
+    "parsers": ["Library.countFaces", "Library.createFont", "Paragraph.init"]
   },
   "extra_checks": [
     ["zig", "build", "check-consumer"],

@@ -5,7 +5,6 @@
 
 const std = @import("std");
 const c = @import("../c.zig");
-const pins = @import("../pins.zig");
 const reflect = @import("reflect.zig");
 const ztypeset = @import("../ztypeset.zig");
 
@@ -347,36 +346,9 @@ test "every probed field carries the distinct marker the library wrote" {
     try std.testing.expect(checked >= 70);
 }
 
-test "the linked upstreams are the pinned ones, to the patch" {
-    const v = ztypeset.version();
-    try std.testing.expectEqual(@as(u8, 0), v.major);
-    try std.testing.expectEqual(@as(u8, 3), v.minor);
-
-    // src/pins.zig is the one home for what libs/ holds, and this asserts the
-    // LINKED libraries agree with it -- not that a document says so.
-    //
-    // All three components, deliberately. This used to check `hb.major == 14`
-    // and nothing else, which passes for every HarfBuzz release in a year: a
-    // re-vendor could land with the pin untouched and the assertion green.
-    const expected = [_]pins.Version{
-        pins.freetype.version,
-        pins.harfbuzz.version,
-    };
-    const actual = [_]ztypeset.Version{
-        ztypeset.freetypeVersion(),
-        ztypeset.harfbuzzVersion(),
-    };
-    for (expected, actual, pins.all) |want, got, pin| {
-        const same = want.major == got.major and want.minor == got.minor and
-            want.patch == got.patch;
-        if (!same) {
-            std.debug.print(
-                "{s}: pinned {d}.{d}.{d}, linked {d}.{d}.{d}\n",
-                .{ pin.name, want.major, want.minor, want.patch, got.major, got.minor, got.patch },
-            );
-            return error.LinkedUpstreamIsNotThePinnedOne;
-        }
-    }
+test "the linked upstreams are the ones build.zig.zon pins" {
+    try std.testing.expectEqual(ztypeset.Version{ .major = 2, .minor = 15, .patch = 0 }, ztypeset.freetypeVersion());
+    try std.testing.expectEqual(ztypeset.Version{ .major = 15, .minor = 2, .patch = 0 }, ztypeset.harfbuzzVersion());
 }
 
 test "result names are never empty" {
