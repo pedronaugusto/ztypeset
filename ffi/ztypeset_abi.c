@@ -131,39 +131,6 @@ _Static_assert((__typeof__(((FT_Bitmap*)0)->pitch))-1 < 0,
 _Static_assert(sizeof(((FT_Bitmap*)0)->width) == sizeof(unsigned int),
                "FT_Bitmap::width changed type");
 
-// SheenBidi levels are copied wholesale into ztypeset's uint8_t array.
-_Static_assert(sizeof(SBLevel) == 1,
-               "SBLevel is no longer a byte; ztypeset_bidi.c copies "
-               "levels raw");
-
-// SBRun offsets are narrowed to uint32_t on the way out. SBUInteger is
-// pointer-sized, so the narrowing is safe only because ztypeset refuses text
-// longer than a uint32_t can index.
-_Static_assert(sizeof(SBUInteger) >= 4, "SBUInteger is unexpectedly narrow");
-
-// ZtypesetEncoding's enumerators ARE SBStringEncoding's values --
-// ztypeset_bidi.c casts one to the other and hands it to SheenBidi -- so the
-// mapping is the identity and the only thing that can go wrong is the two lists
-// drifting. A renumbering upstream would analyse UTF-16 text as UTF-8: not a
-// crash, a paragraph of wrong levels.
-_Static_assert((int)ZTYPESET_ENCODING_UTF8 == (int)SBStringEncodingUTF8,
-               "SBStringEncodingUTF8 moved");
-_Static_assert((int)ZTYPESET_ENCODING_UTF16 == (int)SBStringEncodingUTF16,
-               "SBStringEncodingUTF16 moved");
-_Static_assert((int)ZTYPESET_ENCODING_UTF32 == (int)SBStringEncodingUTF32,
-               "SBStringEncodingUTF32 moved");
-
-// libunibreak names its unit types itself and ztypeset casts its own uint16_t
-// and uint32_t text to them. The casts are only sound while the widths agree,
-// and a mismatch would read one paragraph's units as another's -- silently,
-// because the pointer types would still convert.
-_Static_assert(sizeof(utf16_t) == 2,
-               "libunibreak's utf16_t is no longer 16 bits; ztypeset_bidi.c "
-               "casts uint16_t text to it");
-_Static_assert(sizeof(utf32_t) == 4,
-               "libunibreak's utf32_t is no longer 32 bits; ztypeset_bidi.c "
-               "casts uint32_t text to it");
-
 //===----------------------------------------------------------------------===//
 // ztypeset's own layout, for the Zig side to assert against
 //===----------------------------------------------------------------------===//
@@ -217,11 +184,6 @@ void ztypesetAbiLayout(ZtypesetAbiLayout* out) {
   out->stroke_size = (uint32_t)sizeof(ZtypesetStroke);
   out->stroke_align = (uint32_t)_Alignof(ZtypesetStroke);
 
-  out->visual_run_size = (uint32_t)sizeof(ZtypesetVisualRun);
-  out->visual_run_align = (uint32_t)_Alignof(ZtypesetVisualRun);
-  out->script_run_size = (uint32_t)sizeof(ZtypesetScriptRun);
-  out->script_run_align = (uint32_t)_Alignof(ZtypesetScriptRun);
-
   out->glyph_bitmap_size = (uint32_t)sizeof(ZtypesetGlyphBitmap);
   out->glyph_bitmap_align = (uint32_t)_Alignof(ZtypesetGlyphBitmap);
   out->glyph_bitmap_offset_pixels =
@@ -236,7 +198,7 @@ void ztypesetAbiLayout(ZtypesetAbiLayout* out) {
   // Kept in step by hand with the enum in ztypeset.h. The Zig side asserts its
   // own exhaustive mapping has the same count, so adding a result there and
   // forgetting it here fails a test.
-  out->result_count = 11u;
+  out->result_count = 10u;
 
   // Sizes as this compiler chose them, and the last enumerator of each, so a
   // consumer can check both its tag type and its values.
@@ -246,8 +208,6 @@ void ztypesetAbiLayout(ZtypesetAbiLayout* out) {
   out->direction_last = (uint32_t)ZTYPESET_DIRECTION_BTT;
   out->cluster_level_size = (uint32_t)sizeof(ZtypesetClusterLevel);
   out->cluster_level_last = (uint32_t)ZTYPESET_CLUSTER_LEVEL_GRAPHEMES;
-  out->base_direction_size = (uint32_t)sizeof(ZtypesetBaseDirection);
-  out->base_direction_last = (uint32_t)ZTYPESET_BASE_DIRECTION_RTL;
   out->render_mode_size = (uint32_t)sizeof(ZtypesetRenderMode);
   out->render_mode_last = (uint32_t)ZTYPESET_RENDER_MODE_LCD_V;
   out->hinting_size = (uint32_t)sizeof(ZtypesetHinting);
@@ -262,8 +222,6 @@ void ztypesetAbiLayout(ZtypesetAbiLayout* out) {
   out->stroke_style_last = (uint32_t)ZTYPESET_STROKE_STYLE_SHRUNK;
   out->encoding_size = (uint32_t)sizeof(ZtypesetEncoding);
   out->encoding_last = (uint32_t)ZTYPESET_ENCODING_UTF32;
-  out->segmentation_size = (uint32_t)sizeof(ZtypesetSegmentation);
-  out->segmentation_last = (uint32_t)ZTYPESET_SEGMENTATION_ALL;
   out->glyph_flag_size = (uint32_t)sizeof(ZtypesetGlyphFlag);
   // The OR of every flag, not the highest one -- see ztypeset.h.
   out->glyph_flag_last = (uint32_t)ZTYPESET_GLYPH_FLAG_DEFINED;
@@ -339,19 +297,6 @@ void ztypesetAbiProbe(ZtypesetAbiProbe* out) {
   out->extents.y_max = 404.25f;
   out->extents.x_advance = 405.25f;
   out->extents.y_advance = 406.25f;
-
-  out->visual_run.offset = 0x501u;
-  out->visual_run.length = 0x502u;
-  out->visual_run.level = 0x53u;
-
-  out->script_run.offset = 0x601u;
-  out->script_run.length = 0x602u;
-  out->script_run.script = 0x603u;
-
-  out->shaping_run.offset = 0x611u;
-  out->shaping_run.length = 0x612u;
-  out->shaping_run.script = 0x613u;
-  out->shaping_run.level = 0x64u;
 
   out->glyph_bitmap.pixels = (const uint8_t*)(uintptr_t)0x777;
   // The one marker that is not from the counting sequence: `format` is an

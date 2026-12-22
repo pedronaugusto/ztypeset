@@ -17,7 +17,7 @@ pub fn main() !void {
 
     const shaper = try ztypeset.Shaper.init();
     defer shaper.deinit();
-    const paragraph = try ztypeset.Paragraph.init("a \u{5E9}\u{5DC}\u{5D5}\u{5DD} b", .{});
+    const paragraph = try ztypeset.Paragraph.init(debug.allocator(), "a \u{5E9}\u{5DC}\u{5D5}\u{5DD} b", .{});
     defer paragraph.deinit();
     if (paragraph.shapingRuns().len != 3) return error.UnexpectedRunCount;
 }

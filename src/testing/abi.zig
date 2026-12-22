@@ -38,8 +38,7 @@
 //!
 //! For ztypeset that gap is narrow and the narrowness is measured, not assumed:
 //! `ffi/ztypeset.h` includes only `<stddef.h>` and `<stdint.h>` and is sensitive
-//! to exactly one macro, `ZTYPESET_SHARED`, which changes the `ZTYPESET_API`
-//! attribute and no type. Every FreeType and HarfBuzz configuration macro
+//! to no macro. Every FreeType and HarfBuzz configuration macro
 //! reaches the implementation, never the installed header. `ztypesetAbiProbe`
 //! covers the residue from the other side, by comparing these declarations
 //! against what the compiled library actually does rather than what the header
@@ -480,5 +479,5 @@ test "ABI: src/c.zig agrees with ffi/ztypeset.h" {
     // And every plain-data type is in the probe. A floor for the same reason
     // as the others: a sweep that matched nothing must fail.
     const probed = comptime sweepProbeCoverage();
-    try std.testing.expect(probed >= 16);
+    try std.testing.expect(probed >= 13);
 }

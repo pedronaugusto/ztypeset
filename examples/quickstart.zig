@@ -10,6 +10,7 @@ pub fn main() !void {
     var gpa_state: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     defer std.debug.assert(gpa_state.deinit() == 0);
 
+    const gpa = gpa_state.allocator();
     const font_bytes = fonts.latin;
     const text = "Hello \u{395}\u{3bb}\u{3bb}\u{3b7}\u{3bd}\u{3b9}\u{3ba}\u{3ac} \u{43c}\u{438}\u{440}";
 
@@ -17,7 +18,7 @@ pub fn main() !void {
     // Copied, not borrowed: ztypeset keeps its own copy for as long as any handle
     // can reach it. Installing also warms the caches the upstreams keep for the
     // life of the process, so this allocator only ever sees ztypeset's working set.
-    try ztypeset.setAllocator(gpa_state.allocator());
+    try ztypeset.setAllocator(gpa);
     defer ztypeset.resetAllocator();
 
     const library = try ztypeset.Library.init();
@@ -36,7 +37,7 @@ pub fn main() !void {
     const shaper = try ztypeset.Shaper.init();
     defer shaper.deinit();
 
-    const paragraph = try ztypeset.Paragraph.init(text, .{});
+    const paragraph = try ztypeset.Paragraph.init(gpa, text, .{});
     defer paragraph.deinit();
 
     // shapingRuns, not visualRuns: one visual run can span several scripts, and
@@ -46,7 +47,7 @@ pub fn main() !void {
         // applied to the text it came from, HarfBuzz sees the characters either
         // side of the run, direction and script come from the run itself, and
         // text a paragraph already validated is not validated again per run.
-        const glyphs = try shaper.shapeRun(face, paragraph, run, .{});
+        const glyphs = try shaper.shapeRun(face, &paragraph, run, .{});
         for (glyphs) |glyph| {
             const bitmap = try face.renderGlyph(glyph.glyph_id, .a8, .light, 0, 0);
             // ... into your atlas, before the next call on this face.
@@ -67,7 +68,7 @@ pub fn main() !void {
         defer line.deinit();
         for (line.shapingRuns()) |run| {
             // Shaped and rendered exactly as above, per line this time.
-            const glyphs = try shaper.shapeRun(face, paragraph, run, .{});
+            const glyphs = try shaper.shapeRun(face, &paragraph, run, .{});
             _ = glyphs;
         }
         start = end;

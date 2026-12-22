@@ -11,7 +11,7 @@
 //! takes all three -- naming only the middle one, as this comment used to,
 //! describes a check over struct layouts as though it covered the surface:
 //!
-//!   * `src/abi_check.zig` pairs every public declaration here with the one a
+//!   * `src/testing/abi.zig` pairs every public declaration here with the one a
 //!     `@cImport` of ztypeset.h produces, by naming convention, and sweeps in
 //!     both directions -- so a declaration on either side alone fails.
 //!   * `ztypesetAbiLayout` reports the size, alignment and field offsets the C
@@ -22,18 +22,15 @@
 //!     same-typed fields transposed, which changes no size, no alignment and
 //!     no offset.
 //!
-//! All three run as tests in `src/ztypeset.zig`, and a field that moves on either
+//! All three run as tests, from `src/testing/`, and a field that moves on either
 //! side fails loudly instead of corrupting memory quietly.
 
 //=============================================================================
 // Results
 //=============================================================================
 
-/// Non-exhaustive on purpose. ztypeset ships a `-Dshared=true` mode and the
-/// header warns about header/library skew, so a newer library really can
-/// return a code this build has never heard of. A closed enum would make that
-/// `panic: invalid enum value` in a safe build and undefined behaviour in a
-/// fast one; the `_` turns it into an error the caller can handle.
+/// Non-exhaustive: a host may link a library newer than these declarations,
+/// and a closed enum would make its new code undefined behaviour.
 pub const Result = enum(c_int) {
     ok = 0,
     out_of_memory = 1,
@@ -44,25 +41,12 @@ pub const Result = enum(c_int) {
     glyph_not_found = 6,
     render_failed = 7,
     shape_failed = 8,
-    bidi_failed = 9,
-    buffer_too_small = 10,
+    buffer_too_small = 9,
     _,
 };
 
 /// Which encoding a caller's text is in, and therefore what every offset and
 /// length beside it counts. See the "Text" section of `ffi/ztypeset.h`.
-/// One segmentation pass of `ztypesetParagraphCreate`'s `segmentation` mask.
-/// Singular for the same reason as `GlyphFlag`: the parameter holds any OR of
-/// these, not one of them.
-pub const Segmentation = enum(c_int) {
-    none = 0x0,
-    lines = 0x1,
-    graphemes = 0x2,
-    words = 0x4,
-    /// The OR of every pass above.
-    all = 0x7,
-};
-
 pub const Encoding = enum(c_int) {
     utf8 = 0,
     utf16 = 1,
@@ -108,7 +92,7 @@ pub const Direction = enum(c_int) {
 /// through. Declared here so the ABI cross-check pairs each with its macro.
 /// FreeType's own FT_Encoding values, as four-character tags; see
 /// `ffi/ztypeset.h`. The one home for each is the header -- these are compared
-/// against it, name by name, by `src/abi_check.zig`.
+/// against it, name by name, by `src/testing/abi.zig`.
 pub const charmap_none: u32 = 0x00000000;
 pub const charmap_ms_symbol: u32 = 0x73796D62;
 pub const charmap_unicode: u32 = 0x756E6963;
@@ -130,21 +114,11 @@ pub const charmap_index_none: u32 = 0xFFFFFFFF;
 pub const synthetic_bold_default: f32 = 0.041656494;
 pub const synthetic_oblique_default: f32 = 0.212554932;
 
-pub const break_none: u8 = 0;
-pub const break_allowed: u8 = 1;
-pub const break_mandatory: u8 = 2;
-
 pub const ClusterLevel = enum(c_int) {
     monotone_graphemes = 0,
     monotone_characters = 1,
     characters = 2,
     graphemes = 3,
-};
-
-pub const BaseDirection = enum(c_int) {
-    auto = 0,
-    ltr = 1,
-    rtl = 2,
 };
 
 pub const RenderMode = enum(c_int) {
@@ -311,25 +285,6 @@ pub const Stroke = extern struct {
     style: StrokeStyle,
 };
 
-pub const VisualRun = extern struct {
-    offset: u32,
-    length: u32,
-    level: u8,
-};
-
-pub const ScriptRun = extern struct {
-    offset: u32,
-    length: u32,
-    script: u32,
-};
-
-pub const ShapingRun = extern struct {
-    offset: u32,
-    length: u32,
-    script: u32,
-    level: u8,
-};
-
 pub const VariationAxis = extern struct {
     tag: u32,
     min_value: f32,
@@ -418,10 +373,6 @@ pub const AbiLayout = extern struct {
     matrix_align: u32,
     stroke_size: u32,
     stroke_align: u32,
-    visual_run_size: u32,
-    visual_run_align: u32,
-    script_run_size: u32,
-    script_run_align: u32,
 
     glyph_bitmap_size: u32,
     glyph_bitmap_align: u32,
@@ -438,8 +389,6 @@ pub const AbiLayout = extern struct {
     direction_last: u32,
     cluster_level_size: u32,
     cluster_level_last: u32,
-    base_direction_size: u32,
-    base_direction_last: u32,
     render_mode_size: u32,
     render_mode_last: u32,
     hinting_size: u32,
@@ -454,8 +403,6 @@ pub const AbiLayout = extern struct {
     stroke_style_last: u32,
     encoding_size: u32,
     encoding_last: u32,
-    segmentation_size: u32,
-    segmentation_last: u32,
     glyph_flag_size: u32,
     glyph_flag_last: u32,
     metric_size: u32,
@@ -469,9 +416,6 @@ pub const AbiProbe = extern struct {
     glyph: Glyph,
     face_metrics: FaceMetrics,
     extents: Extents,
-    visual_run: VisualRun,
-    script_run: ScriptRun,
-    shaping_run: ShapingRun,
     glyph_bitmap: GlyphBitmap,
     charmap: Charmap,
     variation_axis: VariationAxis,
@@ -489,8 +433,6 @@ pub const Library = opaque {};
 pub const Font = opaque {};
 pub const Face = opaque {};
 pub const Shaper = opaque {};
-pub const Paragraph = opaque {};
-pub const Line = opaque {};
 
 //=============================================================================
 // Entry points
@@ -499,8 +441,6 @@ pub const Line = opaque {};
 pub extern fn ztypesetVersion() u32;
 pub extern fn ztypesetFreetypeVersion() u32;
 pub extern fn ztypesetHarfbuzzVersion() u32;
-pub extern fn ztypesetSheenbidiVersion() u32;
-pub extern fn ztypesetUnibreakVersion() u32;
 pub extern fn ztypesetResultName(result: Result) [*:0]const u8;
 pub extern fn ztypesetLastErrorDetail() [*:0]const u8;
 pub extern fn ztypesetSetAllocator(alloc: ?*const Allocator) Result;
@@ -627,54 +567,17 @@ pub extern fn ztypesetShaperShape(
     run_length: usize,
     params: *const ShapeParams,
 ) Result;
-pub extern fn ztypesetShaperShapeRun(
+pub extern fn ztypesetShaperShapeWellFormed(
     shaper: *Shaper,
     face: *Face,
-    paragraph: *const Paragraph,
-    run: *const ShapingRun,
+    text: ?*const anyopaque,
+    length: usize,
+    encoding: Encoding,
+    run_offset: usize,
+    run_length: usize,
     params: *const ShapeParams,
 ) Result;
 pub extern fn ztypesetShaperGlyphCount(shaper: *const Shaper) usize;
 pub extern fn ztypesetShaperGlyphs(shaper: *const Shaper) ?[*]const Glyph;
 pub extern fn ztypesetShaperDirection(shaper: *const Shaper) Direction;
 pub extern fn ztypesetShaperExtents(shaper: *const Shaper, face: *Face, out: *Extents) Result;
-
-pub extern fn ztypesetParagraphCreate(
-    text: ?*const anyopaque,
-    length: usize,
-    encoding: Encoding,
-    base: BaseDirection,
-    segmentation: u32,
-    out: **Paragraph,
-) Result;
-pub extern fn ztypesetParagraphDestroy(paragraph: ?*Paragraph) void;
-pub extern fn ztypesetParagraphLength(paragraph: *const Paragraph) usize;
-pub extern fn ztypesetParagraphEncoding(paragraph: *const Paragraph) Encoding;
-pub extern fn ztypesetParagraphBaseLevel(paragraph: *const Paragraph) u8;
-pub extern fn ztypesetParagraphLevels(paragraph: *const Paragraph) ?[*]const u8;
-pub extern fn ztypesetParagraphSegmentation(paragraph: *const Paragraph) u32;
-pub extern fn ztypesetParagraphLineBreaks(paragraph: *const Paragraph) ?[*]const u8;
-pub extern fn ztypesetParagraphGraphemeBreaks(paragraph: *const Paragraph) ?[*]const u8;
-pub extern fn ztypesetParagraphWordBreaks(paragraph: *const Paragraph) ?[*]const u8;
-pub extern fn ztypesetParagraphNextGrapheme(paragraph: *const Paragraph, offset: usize) usize;
-pub extern fn ztypesetParagraphPreviousGrapheme(paragraph: *const Paragraph, offset: usize) usize;
-pub extern fn ztypesetParagraphVisualRunCount(paragraph: *const Paragraph) usize;
-pub extern fn ztypesetParagraphVisualRuns(paragraph: *const Paragraph) ?[*]const VisualRun;
-pub extern fn ztypesetParagraphScriptRunCount(paragraph: *const Paragraph) usize;
-pub extern fn ztypesetParagraphScriptRuns(paragraph: *const Paragraph) ?[*]const ScriptRun;
-pub extern fn ztypesetParagraphShapingRunCount(paragraph: *const Paragraph) usize;
-pub extern fn ztypesetParagraphShapingRuns(paragraph: *const Paragraph) ?[*]const ShapingRun;
-
-pub extern fn ztypesetLineCreate(
-    paragraph: *const Paragraph,
-    offset: usize,
-    length: usize,
-    out: **Line,
-) Result;
-pub extern fn ztypesetLineDestroy(line: ?*Line) void;
-pub extern fn ztypesetLineOffset(line: *const Line) usize;
-pub extern fn ztypesetLineLength(line: *const Line) usize;
-pub extern fn ztypesetLineVisualRunCount(line: *const Line) usize;
-pub extern fn ztypesetLineVisualRuns(line: *const Line) ?[*]const VisualRun;
-pub extern fn ztypesetLineShapingRunCount(line: *const Line) usize;
-pub extern fn ztypesetLineShapingRuns(line: *const Line) ?[*]const ShapingRun;

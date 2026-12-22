@@ -1,9 +1,5 @@
-//! The plain-data types, re-exported from the C declarations.
-//!
-//! Deliberately aliases rather than second declarations: a parallel Zig struct
-//! would be a third place for the layout to drift, and the `ztypesetAbiLayout`
-//! test already proves `c.zig` agrees with the header. One definition, checked
-//! once.
+//! The plain-data types. What crosses the C ABI is an alias of its declaration
+//! in `c.zig`, which the ABI tests hold to the header.
 
 const c = @import("c.zig");
 
@@ -23,31 +19,6 @@ pub const Glyph = c.Glyph;
 /// always produces all three rather than only the one HarfBuzz gives away.
 pub const GlyphFlag = c.GlyphFlag;
 
-/// Whether `glyph` carries `flag`.
-///
-/// A named predicate rather than an open-coded `& @intFromEnum(...)` at every
-/// call site: the mask is the kind of expression that is wrong exactly once
-/// and then copied, and a line-breaker that reads the wrong bit produces
-/// correct-looking text with the wrong breaks in it.
-/// One segmentation pass; see `bidi.Paragraph.Options.segmentation`.
-pub const Segmentation = c.Segmentation;
-
-/// The mask `Paragraph.Options.segmentation` takes, from the passes you want:
-/// `segmentation(&.{ .lines, .words })`. `Segmentation.all` and
-/// `Segmentation.none` are the two ends and need no call.
-pub fn segmentation(kinds: []const Segmentation) u32 {
-    var mask: u32 = 0;
-    for (kinds) |kind| mask |= @as(u32, @intCast(@backingInt(kind)));
-    return mask;
-}
-
-/// Whether a paragraph ran one segmentation pass, against the mask
-/// `Paragraph.segmentation` reports.
-pub fn segmentationHas(mask: u32, kind: Segmentation) bool {
-    const bit: u32 = @intCast(@backingInt(kind));
-    return mask & bit == bit;
-}
-
 /// Bytes per pixel in `format`: 1 for `.a8` and `.sdf`, 3 for both LCD
 /// formats. The library's own answer rather than a switch here, so a build
 /// that names a format this wrapper does not still gets it right.
@@ -55,6 +26,12 @@ pub fn bitmapChannels(format: BitmapFormat) u32 {
     return c.ztypesetBitmapFormatChannels(format);
 }
 
+/// Whether `glyph` carries `flag`.
+///
+/// A named predicate rather than an open-coded `& @intFromEnum(...)` at every
+/// call site: the mask is the kind of expression that is wrong exactly once
+/// and then copied, and a line-breaker that reads the wrong bit produces
+/// correct-looking text with the wrong breaks in it.
 pub fn glyphHas(glyph: Glyph, flag: GlyphFlag) bool {
     const bit: u32 = @intCast(@backingInt(flag));
     return glyph.flags & bit != 0;
@@ -68,6 +45,13 @@ pub const Feature = c.Feature;
 /// read off the element type of the slice they hand over. It is here because
 /// a `Paragraph` reports the one it was built with.
 pub const Encoding = c.Encoding;
+
+/// Text in the code units of its encoding.
+pub const Text = union(Encoding) {
+    utf8: []const u8,
+    utf16: []const u16,
+    utf32: []const u32,
+};
 
 pub const feature_global: u32 = 0xFFFF_FFFF;
 
@@ -104,17 +88,22 @@ pub const Metric = c.Metric;
 /// 26.6 fixed point, plus a `user` pointer passed back unmodified.
 pub const OutlineFuncs = c.OutlineFuncs;
 
-/// A maximal span of one embedding level, in visual order.
-/// Where a boundary is permitted, required, or absent.
-///
-/// Byte-sized on purpose: these arrive as arrays of one byte per text byte,
-/// and this is the type that reads them without a cast at every use. The
-/// values are cross-checked against the C macros through `c.break_*`.
-pub const Break = enum(u8) {
-    none = c.break_none,
-    allowed = c.break_allowed,
-    mandatory = c.break_mandatory,
+/// Which boundaries a `Paragraph` finds.
+pub const Segmentation = packed struct(u3) {
+    /// Where a line may or must break (UAX #14).
+    lines: bool = false,
+    /// What a caret moves by (UAX #29).
+    graphemes: bool = false,
+    /// What a double click selects (UAX #29).
+    words: bool = false,
+
+    pub const all: Segmentation = .{ .lines = true, .graphemes = true, .words = true };
+    pub const none: Segmentation = .{};
 };
+
+/// What there is after a code unit: no boundary, one, or for a line one that
+/// must be taken.
+pub const Break = enum(u8) { none, allowed, mandatory };
 
 pub const Charmap = c.Charmap;
 
@@ -179,18 +168,29 @@ pub fn outline(radius: f32) Stroke {
     };
 }
 
-pub const VisualRun = c.VisualRun;
+/// A maximal span of one embedding level. The level is odd for right to left.
+pub const VisualRun = struct {
+    offset: u32,
+    length: u32,
+    level: u8,
+};
 
 /// A maximal span of one script, in logical order. `script` is an ISO 15924
 /// tag, ready to hand to `ShapeParams.script`.
-pub const ScriptRun = c.ScriptRun;
+pub const ScriptRun = struct {
+    offset: u32,
+    length: u32,
+    script: u32,
+};
 
-/// A span ready to shape: one direction, one script, in visual order.
-///
-/// The intersection of `VisualRun` and `ScriptRun`, which is the one part of
-/// itemisation that is easy to get subtly wrong -- inside a right-to-left
-/// visual run the script pieces have to come out in reverse.
-pub const ShapingRun = c.ShapingRun;
+/// A span ready to shape: one direction and one script. `Shaper.shapeRun`
+/// takes it.
+pub const ShapingRun = struct {
+    offset: u32,
+    length: u32,
+    script: u32,
+    level: u8,
+};
 
 /// One variable axis, in design units -- the numbers the font's `fvar` table
 /// itself names, not the normalised -1..1 the OpenType internals work in.
@@ -201,7 +201,11 @@ pub const Variation = c.Variation;
 
 pub const Direction = c.Direction;
 pub const ClusterLevel = c.ClusterLevel;
-pub const BaseDirection = c.BaseDirection;
+
+/// A paragraph's base direction. `.auto` takes it from the text's first strong
+/// character.
+pub const BaseDirection = enum { auto, ltr, rtl };
+
 pub const RenderMode = c.RenderMode;
 pub const Hinting = c.Hinting;
 

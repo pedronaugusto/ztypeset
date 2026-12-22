@@ -26,26 +26,22 @@
 #include <hb-ot.h>
 #include <hb-ft.h>
 
-#include <SheenBidi/SheenBidi.h>
 
-#include <graphemebreak.h>
-#include <linebreak.h>
-#include <wordbreak.h>
 
 #include "ztypeset.h"
 
 //===----------------------------------------------------------------------===//
 // Allocation
 //
-// Every allocation ztypeset makes -- its own, FreeType's, HarfBuzz's and
-// SheenBidi's -- lands here. All three free without a size, so a header ahead
+// Every allocation ztypeset makes -- its own, FreeType's and
+// HarfBuzz's -- lands here. Both free without a size, so a header ahead
 // of each block records what was asked for; that is what lets
 // ZtypesetAllocator::deallocate be handed a size and alignment, which in turn
 // is what lets a Zig host use its std.mem.Allocator directly.
 //===----------------------------------------------------------------------===//
 
 /// Alignment ztypeset uses when a caller asks for "whatever malloc would give".
-/// FreeType, HarfBuzz and SheenBidi all allocate with malloc semantics and
+/// FreeType and HarfBuzz both allocate with malloc semantics and
 /// never request more.
 #define ZTYPESET_DEFAULT_ALIGN (_Alignof(max_align_t))
 
@@ -96,9 +92,6 @@ void* ztypesetCalloc(size_t count, size_t size);
 /// The record must outlive the FT_Library built from it, so it lives
 /// inside the library rather than on a caller's stack.
 void ztypesetInitFtMemory(ZtypesetLibrary* library);
-
-/// Points SheenBidi's global default allocator at ztypeset's. Idempotent.
-ZtypesetResult ztypesetInstallSheenbidiAllocator(void);
 
 //===----------------------------------------------------------------------===//
 // Error detail
@@ -188,8 +181,8 @@ ZtypesetResult ztypesetFromFtError(FT_Error error);
 // entry point that takes text goes through these four, so an encoding cannot
 // be handled in three places and forgotten in a fourth.
 //
-// HarfBuzz substitutes U+FFFD for malformed input and SheenBidi has its own
-// recovery; both are reasonable for a text editor and wrong for an engine
+// HarfBuzz substitutes U+FFFD for malformed input, which is
+// reasonable for a text editor and wrong for an engine
 // reading a localisation table, where malformed input means the table is
 // corrupt and should say so. ztypeset validates first and refuses.
 //===----------------------------------------------------------------------===//
@@ -470,80 +463,6 @@ struct ZtypesetShaper {
   /// The face generation this run was shaped against; see ZtypesetFace.
   uint64_t face_generation;
   bool shaped;
-};
-
-struct ZtypesetParagraph {
-  /// The caller's code units, copied. `length` counts UNITS, not bytes; the
-  /// allocation is `length * ztypesetEncodingUnitSize(encoding)` bytes.
-  ///
-  /// SheenBidi's SBAlgorithm stores the SBCodepointSequence it was given BY
-  /// VALUE, and that struct holds a bare pointer to the caller's buffer; the
-  /// SBParagraph retained below copies it again. Nothing on the paths ztypeset
-  /// uses dereferences it after creation -- line reordering works from the
-  /// resolved types and levels alone -- but that is a property of the pinned
-  /// version, not a contract, and the documented promise is that a paragraph
-  /// borrows nothing. One allocation buys that outright, and it is also what
-  /// lets ztypesetLineCreate reject a range that would split a character.
-  ///
-  /// Typed as char* because it is a byte buffer whose interpretation is
-  /// `encoding`'s; it is cast to uint16_t* or uint32_t* at the two seams that
-  /// read characters out of it, both of which go through ztypeset_core.c's text
-  /// helpers.
-  char* text;
-  size_t length;
-  ZtypesetEncoding encoding;
-  uint8_t base_level;
-
-  /// Retained for the paragraph's lifetime so lines can be created from it
-  /// later. Rules L1 and L2 are defined PER LINE, so a line's reordering
-  /// cannot be derived from the paragraph's runs -- it has to come from
-  /// SBParagraphCreateLine over the line's own range.
-  ///
-  /// The SBAlgorithm is not held separately: SBParagraph retains it, so
-  /// releasing ztypeset's reference after creation is correct.
-  ///
-  /// NULL for an empty paragraph, which never reaches SheenBidi at all.
-  SBParagraphRef sb_paragraph;
-
-  /// Which of the three segmentation passes this paragraph ran: an OR of
-  /// ZtypesetSegmentation, as the caller gave it.
-  uint32_t segmentation;
-
-  /// The one allocation the break arrays live in, and the three views of it.
-  ///
-  /// One byte per CODE UNIT per pass ASKED FOR, in the order lines,
-  /// graphemes, words -- so a paragraph that wanted only line breaks holds
-  /// one array, not three with two unused. Each of the three pointers is
-  /// NULL when its pass was not run, which is what the accessors return.
-  ///
-  /// Computed at creation rather than on demand, so every accessor stays
-  /// infallible AND a built paragraph stays immutable: filling an array in on
-  /// first access would make a const accessor a writer, and the documented
-  /// promise that a paragraph is readable from several threads would go with
-  /// it.
-  uint8_t* breaks;
-  uint8_t* line_breaks;
-  uint8_t* grapheme_breaks;
-  uint8_t* word_breaks;
-
-  /// The whole paragraph laid out as a single line. Correct when the text
-  /// fits on one; see ZtypesetLine for when it does not.
-  ZtypesetArray visual_runs;
-  /// Script runs are a property of the text, not of where it wraps, so a line
-  /// reuses these rather than recomputing them.
-  ZtypesetArray script_runs;
-  ZtypesetArray shaping_runs;
-};
-
-struct ZtypesetLine {
-  /// Byte range within the paragraph, as given.
-  size_t offset;
-  size_t length;
-
-  /// Owned outright. A line copies what it needs at creation, so it holds no
-  /// reference to the paragraph it came from and outliving it is legal.
-  ZtypesetArray visual_runs;
-  ZtypesetArray shaping_runs;
 };
 
 #endif  // ZTYPESET_INTERNAL_H_

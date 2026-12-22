@@ -1,9 +1,7 @@
 //! ztypeset -- text shaping and glyph rasterisation for Zig.
 //!
-//! Four vendored upstreams behind one package: FreeType rasterises, HarfBuzz
-//! shapes, SheenBidi orders, libunibreak segments. ztypeset owns no atlas, no layout, no line breaking
-//! and no rich text -- a host owns those, and keeping them out is what makes
-//! this reusable.
+//! FreeType rasterises, HarfBuzz shapes, and xenoglyph orders and segments.
+//! There is no atlas, no layout and no rich text here: a host owns those.
 
 const std = @import("std");
 
@@ -14,7 +12,7 @@ const types_mod = @import("types.zig");
 const memory_mod = @import("memory.zig");
 const face_mod = @import("face.zig");
 const shaper_mod = @import("shaper.zig");
-const bidi_mod = @import("bidi.zig");
+const paragraph_mod = @import("paragraph.zig");
 
 /// The vendored upstreams, pinned. One home; see src/pins.zig.
 pub const pins = @import("pins.zig");
@@ -33,7 +31,7 @@ pub const lastErrorDetail = error_mod.lastDetail;
 /// `setAllocator` calls this before it installs anything, so a host never has
 /// to know to. Two caches are out of its reach because both need a real face:
 /// shape one throwaway run before installing if you audit and use either. See
-/// `ffi/ztypeset.h` and UPSTREAM.md for what they are.
+/// `ztypesetWarmup` in `ffi/ztypeset.h` for what they are.
 pub fn warmup() void {
     c.ztypesetWarmup();
 }
@@ -80,8 +78,6 @@ pub const GlyphFlag = types_mod.GlyphFlag;
 pub const glyphHas = types_mod.glyphHas;
 pub const bitmapChannels = types_mod.bitmapChannels;
 pub const Segmentation = types_mod.Segmentation;
-pub const segmentation = types_mod.segmentation;
-pub const segmentationHas = types_mod.segmentationHas;
 pub const Feature = types_mod.Feature;
 pub const feature_global = types_mod.feature_global;
 pub const Extents = types_mod.Extents;
@@ -98,6 +94,7 @@ pub const Direction = types_mod.Direction;
 pub const ClusterLevel = types_mod.ClusterLevel;
 pub const BaseDirection = types_mod.BaseDirection;
 pub const Encoding = types_mod.Encoding;
+pub const Text = types_mod.Text;
 pub const RenderMode = types_mod.RenderMode;
 pub const Hinting = types_mod.Hinting;
 pub const tag = types_mod.tag;
@@ -110,11 +107,11 @@ pub const bitmapRows = face_mod.bitmapRows;
 pub const Shaper = shaper_mod.Shaper;
 pub const ShapeParams = shaper_mod.Params;
 
-pub const Paragraph = bidi_mod.Paragraph;
-pub const Line = bidi_mod.Line;
+pub const Paragraph = paragraph_mod.Paragraph;
+pub const Line = paragraph_mod.Line;
 pub const Break = types_mod.Break;
 pub const ShapingRun = types_mod.ShapingRun;
-pub const runDirection = bidi_mod.runDirection;
+pub const runDirection = paragraph_mod.runDirection;
 
 //=============================================================================
 // Versions
@@ -143,21 +140,11 @@ pub fn version() Version {
     return Version.unpack(c.ztypesetVersion());
 }
 
-/// Versions of the vendored upstreams, as compiled in -- not as UPSTREAM.md
-/// claims.
+/// Versions of the upstreams compiled in.
 pub fn freetypeVersion() Version {
     return Version.unpack(c.ztypesetFreetypeVersion());
 }
 
 pub fn harfbuzzVersion() Version {
     return Version.unpack(c.ztypesetHarfbuzzVersion());
-}
-
-pub fn sheenbidiVersion() Version {
-    return Version.unpack(c.ztypesetSheenbidiVersion());
-}
-
-/// Version of the vendored libunibreak, which supplies UAX #14 and #29.
-pub fn unibreakVersion() Version {
-    return Version.unpack(c.ztypesetUnibreakVersion());
 }

@@ -62,8 +62,8 @@ static int failures = 0;
 //
 // Two things fix that, and both are permanent: stdout is switched to
 // unbuffered in main, and each phase announces itself on stderr, which C
-// guarantees is never fully buffered. ci/crash-loop.sh reads the last marker,
-// so a crash names the phase it died in with nothing to rebuild.
+// guarantees is never fully buffered. So a crash names the phase
+// it died in with nothing to rebuild.
 //===----------------------------------------------------------------------===//
 
 /// The phase now running, kept so the fault reporter below can name it. It is
@@ -91,11 +91,7 @@ static void phaseAt(const char* name, long index) {
 //
 // Without this, a process that faults leaves an exit code and nothing else --
 // "error code 5" from the Zig build runner on Windows, "exit 139" under a
-// POSIX shell -- and neither says where. That is not a theoretical loss: the
-// mutation ci/check-guards.sh plants over the SheenBidi seam produces a memory
-// fault, and that script's whole contract is that a mutation must be caught by
-// a NAMED check rather than by something merely going wrong. A bare exit code
-// names nothing, so the guard could not be written at all.
+// POSIX shell -- and neither says where.
 //
 // The handler runs in async-signal context: no printf, no malloc, only write()
 // to a fixed descriptor, and _Exit rather than exit so no atexit handler or
@@ -394,7 +390,7 @@ static int checkSteadyStateAllocations(const unsigned char* font,
 //
 // This is the check that a `goto cleanup` chain is actually correct, and it
 // cannot be written in Zig -- the failure has to be injected below the C
-// boundary, into the allocations FreeType, HarfBuzz and SheenBidi make.
+// boundary, into the allocations FreeType and HarfBuzz make.
 //===----------------------------------------------------------------------===//
 
 typedef struct Injector {
@@ -439,14 +435,9 @@ static void injectDeallocate(void* user, void* block, size_t size,
 ///   1  0xCD in every byte, which is what an allocator returns when nothing
 ///      is allowed to depend on the previous contents.
 ///
-/// The poisoned arm exists because of a measured defect. SheenBidi 3.0.0 reads
-/// a field it has not written on its own allocation-failure path (Core/Object.c
-/// ObjectCreate, API/SBParagraph.c FinalizeParagraph), and ztypeset's SheenBidi
-/// seam zeroes every block it hands over so that read finds a NULL rather than
-/// a pointer. With malloc's leftovers the defect segfaulted about one run in
-/// fifty and stayed unlocated; with 0xCD it is every run. Remove the memset in
-/// ztypeset_core.c's sbAllocateBlock and this arm dies immediately and always,
-/// which is the only kind of gate worth having over an intermittent fault.
+/// The poisoned arm makes a read of memory nobody wrote fail every time: with
+/// malloc's leftovers such a read on an allocation-failure path is a crash one
+/// run in fifty.
 static int runInjectionSweep(const unsigned char* font, size_t font_size,
                              int poison) {
   const long points = 220;
@@ -472,8 +463,6 @@ static int runInjectionSweep(const unsigned char* font, size_t font_size,
     ZtypesetFont* fnt = NULL;
     ZtypesetFace* face = NULL;
     ZtypesetShaper* shaper = NULL;
-    ZtypesetParagraph* paragraph = NULL;
-    ZtypesetLine* line = NULL;
     ZtypesetResult result = ZTYPESET_RESULT_OK;
     int stopped = 0;
 
@@ -500,12 +489,6 @@ static int runInjectionSweep(const unsigned char* font, size_t font_size,
     STEP(ztypesetFontCreateFromMemory(library, font, font_size, 0, &fnt), fnt)
     STEP(ztypesetFaceCreate(fnt, 0, 24.5f, &face), face)
     STEP(ztypesetShaperCreate(&shaper), shaper)
-    STEP(ztypesetParagraphCreate("a \xd7\xa9\xd7\x9c b", 8,
-                              ZTYPESET_ENCODING_UTF8,
-                              ZTYPESET_BASE_DIRECTION_AUTO,
-                              ZTYPESET_SEGMENTATION_ALL, &paragraph),
-         paragraph)
-    STEP(ztypesetLineCreate(paragraph, 0, 6, &line), line)
 #undef STEP
 
     if (!stopped) {
@@ -523,8 +506,6 @@ static int runInjectionSweep(const unsigned char* font, size_t font_size,
     else if (result == ZTYPESET_RESULT_OUT_OF_MEMORY) out_of_memory++;
     else other_error++;
 
-    ztypesetLineDestroy(line);
-    ztypesetParagraphDestroy(paragraph);
     ztypesetShaperDestroy(shaper);
     // Deliberately the "wrong" way round: the font is released while its face
     // is still alive, so every one of the 220 injection points also walks the
@@ -637,8 +618,7 @@ int main(int argc, char** argv) {
     return 2;
   }
 
-  printf("ztypeset %u.%u.%u  freetype %u.%u.%u  harfbuzz %u.%u.%u  "
-         "sheenbidi %u.%u.%u\n",
+  printf("ztypeset %u.%u.%u  freetype %u.%u.%u  harfbuzz %u.%u.%u\n",
          ztypesetVersion() >> 16, (ztypesetVersion() >> 8) & 0xFF,
          ztypesetVersion() & 0xFF,
          ztypesetFreetypeVersion() >> 16,
@@ -646,10 +626,7 @@ int main(int argc, char** argv) {
          ztypesetFreetypeVersion() & 0xFF,
          ztypesetHarfbuzzVersion() >> 16,
                                  (ztypesetHarfbuzzVersion() >> 8) & 0xFF,
-         ztypesetHarfbuzzVersion() & 0xFF,
-         ztypesetSheenbidiVersion() >> 16,
-                                  (ztypesetSheenbidiVersion() >> 8) & 0xFF,
-         ztypesetSheenbidiVersion() & 0xFF);
+         ztypesetHarfbuzzVersion() & 0xFF);
 
   CHECK(ztypesetVersion() == (uint32_t)((ZTYPESET_VERSION_MAJOR << 16) |
                                      (ZTYPESET_VERSION_MINOR << 8) |
@@ -871,53 +848,29 @@ int main(int argc, char** argv) {
   CHECK(extents.x_advance > 0.0f, "a shaped run should advance the pen");
   CHECK(extents.x_max > extents.x_min, "extents should enclose some ink");
 
-  // The other shaping entry point: a run OF A PARAGRAPH, which is where the
-  // text, the offsets, the direction and the script all come from one place.
-  phase("shape a paragraph run");
-  ZtypesetParagraph* shaped_paragraph = NULL;
-  CHECK_OK(ztypesetParagraphCreate(shalom, strlen(shalom),
-           ZTYPESET_ENCODING_UTF8,
-                                ZTYPESET_BASE_DIRECTION_AUTO,
-                                ZTYPESET_SEGMENTATION_ALL, &shaped_paragraph));
-  const ZtypesetShapingRun* shaped_runs =
-      ztypesetParagraphShapingRuns(shaped_paragraph);
-  const size_t shaped_run_count =
-      ztypesetParagraphShapingRunCount(shaped_paragraph);
-  CHECK(shaped_run_count == 1u, "expected one run, got %zu",
-        shaped_run_count);
-  if (shaped_runs != NULL && shaped_run_count == 1u) {
+  // The entry point for text already validated: the same glyphs, the same
+  // range checks.
+  phase("shape well-formed text");
+  {
     ZtypesetShapeParams run_params;
     memset(&run_params, 0, sizeof(run_params));
-    CHECK_OK(ztypesetShaperShapeRun(shaper, face, shaped_paragraph,
-                                 &shaped_runs[0], &run_params));
-    CHECK(ztypesetShaperGlyphCount(shaper) == 4u,
-          "the same four glyphs, from the paragraph");
-    CHECK(ztypesetShaperDirection(shaper) == ZTYPESET_DIRECTION_RTL,
-          "the run's odd level should decide the direction");
-
-    // The run carries direction and script; a ZtypesetShapeParams that carries
-    // them too is refused rather than quietly losing to one of them.
     run_params.direction = ZTYPESET_DIRECTION_RTL;
-    CHECK(ztypesetShaperShapeRun(shaper, face, shaped_paragraph,
-          &shaped_runs[0],
-                              &run_params) == ZTYPESET_RESULT_INVALID_ARGUMENT,
-          "a direction in the params should be refused");
-    run_params.direction = ZTYPESET_DIRECTION_AUTO;
     run_params.script = ZTYPESET_TAG('H', 'e', 'b', 'r');
-    CHECK(ztypesetShaperShapeRun(shaper, face, shaped_paragraph,
-          &shaped_runs[0],
-                              &run_params) == ZTYPESET_RESULT_INVALID_ARGUMENT,
-          "a script in the params should be refused");
-
-    // And a run nobody produced cannot reach outside the paragraph.
-    ZtypesetShapingRun forged = shaped_runs[0];
-    forged.length = 999u;
-    memset(&run_params, 0, sizeof(run_params));
-    CHECK(ztypesetShaperShapeRun(shaper, face, shaped_paragraph, &forged,
-                              &run_params) == ZTYPESET_RESULT_INVALID_ARGUMENT,
-          "a run past the end of the paragraph should be refused");
+    CHECK_OK(ztypesetShaperShapeWellFormed(shaper, face, shalom, strlen(shalom),
+                                           ZTYPESET_ENCODING_UTF8, 0,
+                                           strlen(shalom), &run_params));
+    CHECK(ztypesetShaperGlyphCount(shaper) == 4u, "the same four glyphs");
+    CHECK(ztypesetShaperShapeWellFormed(shaper, face, shalom, strlen(shalom),
+                                        ZTYPESET_ENCODING_UTF8, 0, 999u,
+                                        &run_params) ==
+              ZTYPESET_RESULT_INVALID_ARGUMENT,
+          "a run past the end of the text should be refused");
+    CHECK(ztypesetShaperShapeWellFormed(shaper, face, shalom, strlen(shalom),
+                                        ZTYPESET_ENCODING_UTF8, 1u, 2u,
+                                        &run_params) ==
+              ZTYPESET_RESULT_INVALID_ARGUMENT,
+          "a run that splits a character should be refused");
   }
-  ztypesetParagraphDestroy(shaped_paragraph);
 
   // The refusals above cleared the shaper, as every failed shape does. Put
   // the run back so what follows rasterises the glyphs it was written for.
@@ -1236,104 +1189,6 @@ int main(int argc, char** argv) {
     CHECK_OK(ztypesetFaceSetSyntheticOblique(face, 0.0f));
   }
 
-  phase("bidi");
-  // Bidi, with no face involved at all.
-  const char* mixed = "a \xd7\xa9\xd7\x9c b";
-  ZtypesetParagraph* paragraph = NULL;
-  CHECK_OK(ztypesetParagraphCreate(mixed, strlen(mixed), ZTYPESET_ENCODING_UTF8,
-                                ZTYPESET_BASE_DIRECTION_AUTO,
-                                ZTYPESET_SEGMENTATION_ALL, &paragraph));
-  CHECK(ztypesetParagraphEncoding(paragraph) == ZTYPESET_ENCODING_UTF8,
-        "a paragraph should report the encoding it was built from");
-  CHECK(ztypesetParagraphBaseLevel(paragraph) == 0,
-        "a paragraph starting with Latin should resolve to an LTR base");
-  CHECK(ztypesetParagraphVisualRunCount(paragraph) == 3,
-        "expected 3 visual runs, got %zu",
-        ztypesetParagraphVisualRunCount(paragraph));
-  CHECK(ztypesetParagraphScriptRunCount(paragraph) >= 2,
-        "expected at least 2 script runs");
-  CHECK(ztypesetParagraphSegmentation(paragraph) == ZTYPESET_SEGMENTATION_ALL,
-        "a paragraph should report the passes it was asked for");
-  CHECK(ztypesetParagraphWordBreaks(paragraph) != NULL,
-        "all three passes were asked for");
-
-  // The same text with one pass instead of three: the arrays not asked for
-  // do not exist, and nothing else about the paragraph changes.
-  ZtypesetParagraph* lines_only = NULL;
-  CHECK_OK(ztypesetParagraphCreate(mixed, strlen(mixed), ZTYPESET_ENCODING_UTF8,
-                                ZTYPESET_BASE_DIRECTION_AUTO,
-                                ZTYPESET_SEGMENTATION_LINES, &lines_only));
-  CHECK(ztypesetParagraphLineBreaks(lines_only) != NULL,
-        "the pass that was asked for should have an array");
-  CHECK(ztypesetParagraphGraphemeBreaks(lines_only) == NULL,
-        "a pass not asked for should have no array");
-  CHECK(ztypesetParagraphWordBreaks(lines_only) == NULL,
-        "a pass not asked for should have no array");
-  CHECK(ztypesetParagraphVisualRunCount(lines_only) ==
-            ztypesetParagraphVisualRunCount(paragraph),
-        "segmentation should not change the bidi analysis");
-  ztypesetParagraphDestroy(lines_only);
-
-  // A bit this build has no name for is refused rather than ignored.
-  ZtypesetParagraph* unnamed = NULL;
-  CHECK(ztypesetParagraphCreate(mixed, strlen(mixed), ZTYPESET_ENCODING_UTF8,
-                             ZTYPESET_BASE_DIRECTION_AUTO, 0x8u,
-                             &unnamed) == ZTYPESET_RESULT_INVALID_ARGUMENT,
-        "an unnamed segmentation bit should be refused");
-
-  // And one line of it, which is where rules L1 and L2 are actually applied.
-  ZtypesetLine* line = NULL;
-  const size_t whole = ztypesetParagraphLength(paragraph);
-  CHECK_OK(ztypesetLineCreate(paragraph, 0, whole, &line));
-  CHECK(ztypesetLineOffset(line) == 0, "line offset should be as given");
-  CHECK(ztypesetLineVisualRunCount(line) ==
-            ztypesetParagraphVisualRunCount(paragraph),
-        "a line spanning the paragraph should agree with it");
-  CHECK(ztypesetLineShapingRuns(line) != NULL, "a non-empty line needs runs");
-  ztypesetLineDestroy(line);
-
-  // Into a fresh handle: a refused create writes NULL to its out-parameter,
-  // so reusing `line` here would drop the one above on the floor -- which is
-  // what the leak count at the end of this function is for.
-  ZtypesetLine* rejected = NULL;
-  CHECK(ztypesetLineCreate(paragraph, 0, whole + 1, &rejected) ==
-            ZTYPESET_RESULT_INVALID_ARGUMENT,
-        "a line past the end of the paragraph should be refused");
-  CHECK(rejected == NULL, "a refused line should not write a handle");
-
-  ztypesetParagraphDestroy(paragraph);
-
-  phase("encodings");
-  // The same paragraph in all three encodings, which must agree about
-  // everything except the units it is counted in. "a <shalom> b": 8 bytes,
-  // 6 UTF-16 units, 6 UTF-32 units, and the same three visual runs.
-  const uint16_t mixed16[] = {'a', ' ', 0x05E9, 0x05DC, ' ', 'b'};
-  const uint32_t mixed32[] = {'a', ' ', 0x05E9, 0x05DC, ' ', 'b'};
-  ZtypesetParagraph* p16 = NULL;
-  ZtypesetParagraph* p32 = NULL;
-  CHECK_OK(ztypesetParagraphCreate(mixed16, 6, ZTYPESET_ENCODING_UTF16,
-                                ZTYPESET_BASE_DIRECTION_AUTO,
-                                ZTYPESET_SEGMENTATION_ALL, &p16));
-  CHECK_OK(ztypesetParagraphCreate(mixed32, 6, ZTYPESET_ENCODING_UTF32,
-                                ZTYPESET_BASE_DIRECTION_AUTO,
-                                ZTYPESET_SEGMENTATION_ALL, &p32));
-  CHECK(ztypesetParagraphEncoding(p16) == ZTYPESET_ENCODING_UTF16,
-        "a UTF-16 paragraph should say so");
-  CHECK(ztypesetParagraphLength(p16) == 6u && ztypesetParagraphLength(p32) ==
-        6u,
-        "lengths are in code units, so both should be 6");
-  CHECK(ztypesetParagraphVisualRunCount(p16) == 3u &&
-            ztypesetParagraphVisualRunCount(p32) == 3u,
-        "the same text reorders the same way in every encoding");
-  CHECK(ztypesetParagraphBaseLevel(p16) == 0u &&
-            ztypesetParagraphBaseLevel(p32) == 0u,
-        "the base level is a property of the text, not of its encoding");
-  // The Hebrew run is units 2..4 in both, where in UTF-8 it is bytes 2..6.
-  CHECK(ztypesetParagraphScriptRuns(p16)[1].offset == 2u,
-        "UTF-16 offsets should be counted in UTF-16 units");
-  ztypesetParagraphDestroy(p16);
-  ztypesetParagraphDestroy(p32);
-
   phase("malformed");
   // Malformed input must be refused rather than substituted, in every
   // encoding: a truncated UTF-8 sequence, an unpaired UTF-16 surrogate, and
@@ -1345,31 +1200,17 @@ int main(int argc, char** argv) {
         0, 2,
                          &params) == ZTYPESET_RESULT_INVALID_TEXT,
         "malformed UTF-8 should be refused by the shaper");
-  CHECK(ztypesetParagraphCreate(bad_utf8, 2, ZTYPESET_ENCODING_UTF8,
-                             ZTYPESET_BASE_DIRECTION_AUTO,
-    ZTYPESET_SEGMENTATION_ALL,
-                             &paragraph) == ZTYPESET_RESULT_INVALID_TEXT,
-        "malformed UTF-8 should be refused by the bidi analyser");
   CHECK(ztypesetShaperShape(shaper, face, bad_utf16, 2, ZTYPESET_ENCODING_UTF16,
         0,
                          2, &params) == ZTYPESET_RESULT_INVALID_TEXT,
         "an unpaired surrogate should be refused by the shaper");
-  CHECK(ztypesetParagraphCreate(bad_utf16, 2, ZTYPESET_ENCODING_UTF16,
-                             ZTYPESET_BASE_DIRECTION_AUTO,
-    ZTYPESET_SEGMENTATION_ALL,
-                             &paragraph) == ZTYPESET_RESULT_INVALID_TEXT,
-        "an unpaired surrogate should be refused by the bidi analyser");
-  CHECK(ztypesetParagraphCreate(bad_utf32, 2, ZTYPESET_ENCODING_UTF32,
-                             ZTYPESET_BASE_DIRECTION_AUTO,
-    ZTYPESET_SEGMENTATION_ALL,
-                             &paragraph) == ZTYPESET_RESULT_INVALID_TEXT,
-        "a value above U+10FFFF should be refused by the bidi analyser");
+  CHECK(ztypesetShaperShape(shaper, face, bad_utf32, 2, ZTYPESET_ENCODING_UTF32,
+                            0, 2, &params) == ZTYPESET_RESULT_INVALID_TEXT,
+        "a value above U+10FFFF should be refused by the shaper");
   // And an encoding this build does not name is an argument error rather
   // than text read as UTF-8.
-  CHECK(ztypesetParagraphCreate("abc", 3, (ZtypesetEncoding)99,
-                             ZTYPESET_BASE_DIRECTION_AUTO,
-    ZTYPESET_SEGMENTATION_ALL,
-                             &paragraph) == ZTYPESET_RESULT_INVALID_ARGUMENT,
+  CHECK(ztypesetShaperShape(shaper, face, "abc", 3, (ZtypesetEncoding)99, 0, 3,
+                            &params) == ZTYPESET_RESULT_INVALID_ARGUMENT,
         "an unknown encoding should be refused");
 
   phase("count-faces");
@@ -1395,9 +1236,7 @@ int main(int argc, char** argv) {
   ztypesetShaperDestroy(NULL);
   ztypesetFaceDestroy(NULL);
   ztypesetFontDestroy(NULL);
-  ztypesetLineDestroy(NULL);
   ztypesetLibraryDestroy(NULL);
-  ztypesetParagraphDestroy(NULL);
 
   ztypesetShaperDestroy(shaper);
   ztypesetFaceDestroy(face);

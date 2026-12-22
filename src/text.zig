@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const c = @import("c.zig");
+const types = @import("types.zig");
 
 /// A caller's text as the ABI takes it. `len` is in code units, never bytes.
 pub const View = struct {
@@ -22,18 +23,35 @@ pub const View = struct {
 };
 
 /// The view for `text`: a slice, or a pointer to an array, of `u8`, `u16` or
-/// `u32`. String literals are pointers to arrays, which is why both are here.
+/// `u32`.
 pub fn view(text: anytype) View {
+    return viewOf(of(text));
+}
+
+pub fn viewOf(text: types.Text) View {
+    return switch (text) {
+        inline else => |units| .{ .ptr = units.ptr, .len = units.len, .encoding = text },
+    };
+}
+
+/// `text` with its encoding, read off its element type.
+pub fn of(text: anytype) types.Text {
     const T = @TypeOf(text);
-    return switch (@typeInfo(T)) {
+    const Unit = switch (@typeInfo(T)) {
         .pointer => |pointer| switch (pointer.size) {
-            .slice => of(pointer.child, text),
+            .slice => pointer.child,
             .one => switch (@typeInfo(pointer.child)) {
-                .array => |array| of(array.child, text),
+                .array => |array| array.child,
                 else => @compileError(complaint(T)),
             },
             else => @compileError(complaint(T)),
         },
+        else => @compileError(complaint(T)),
+    };
+    return switch (Unit) {
+        u8 => .{ .utf8 = text },
+        u16 => .{ .utf16 = text },
+        u32 => .{ .utf32 = text },
         else => @compileError(complaint(T)),
     };
 }
@@ -42,17 +60,6 @@ fn complaint(comptime T: type) []const u8 {
     return "ztypeset: text must be a slice of u8 (UTF-8), u16 (UTF-16) or u32 " ++
         "(UTF-32), or a pointer to an array of one of those; got " ++
         @typeName(T);
-}
-
-fn of(comptime Unit: type, text: anytype) View {
-    const encoding: c.Encoding = switch (Unit) {
-        u8 => .utf8,
-        u16 => .utf16,
-        u32 => .utf32,
-        else => @compileError(complaint(@TypeOf(text))),
-    };
-    const slice: []const Unit = text;
-    return .{ .ptr = slice.ptr, .len = slice.len, .encoding = encoding };
 }
 
 test "the encoding comes from the element type" {

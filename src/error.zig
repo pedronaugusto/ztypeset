@@ -22,13 +22,10 @@ pub const Error = error{
     RenderFailed,
     /// HarfBuzz could not shape the run.
     ShapeFailed,
-    /// SheenBidi could not analyse the paragraph.
-    BidiFailed,
     /// The destination buffer was too small.
     BufferTooSmall,
     /// A result code this build does not know, which means the library is
-    /// newer than the declarations compiled against it. Only reachable with a
-    /// shared build; see `ffi/ztypeset.h` on version skew.
+    /// newer than the declarations compiled against it.
     UnknownResult,
 };
 
@@ -50,7 +47,6 @@ pub fn check(result: c.Result) Error!void {
         .glyph_not_found => Error.GlyphNotFound,
         .render_failed => Error.RenderFailed,
         .shape_failed => Error.ShapeFailed,
-        .bidi_failed => Error.BidiFailed,
         .buffer_too_small => Error.BufferTooSmall,
         _ => Error.UnknownResult,
     };

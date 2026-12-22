@@ -5,6 +5,8 @@ test {
     _ = @import("ztypeset.zig");
     _ = @import("memory.zig");
     _ = @import("pins.zig");
+    _ = @import("script.zig");
+    _ = @import("source.zig");
     _ = @import("text.zig");
     _ = @import("types.zig");
     _ = @import("testing/abi.zig");
