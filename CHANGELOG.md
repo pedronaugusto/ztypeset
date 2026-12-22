@@ -19,26 +19,82 @@ header describes.
   Results differ where Unicode did.
 - `Paragraph.init` takes the allocator first: `Paragraph.init(gpa, text, .{})`.
   `Paragraph.line` allocates from it, not through `setAllocator`. The errors of
-  both are `Paragraph.Error`.
-- `Paragraph.Options.segmentation` is a packed struct, `.{ .lines = true }`,
-  `.all` or `.none`, where it was a mask. The functions `segmentation` and
-  `segmentationHas` are gone: read `paragraph.segmentation().lines`.
-- `Shaper.shapeRun` takes a `*const Paragraph`.
-- The C API has no paragraphs. Gone from `ztypeset.h` are the
-  `ztypesetParagraph*` and `ztypesetLine*` functions, `ztypesetShaperShapeRun`,
-  the run, segmentation, break and base direction types,
-  `ztypesetSheenbidiVersion`, `ztypesetUnibreakVersion` and
-  `ZTYPESET_RESULT_BIDI_FAILED`, with their Zig counterparts `sheenbidiVersion`,
-  `unibreakVersion` and `error.BidiFailed`. `ZTYPESET_RESULT_BUFFER_TOO_SMALL`
-  is 9. A C host brings its own analysis and shapes with
-  `ztypesetShaperShape`.
-- `ZtypesetAbiLayout` and `ZtypesetAbiProbe` lost the fields of those types.
+  both are `Paragraph.Error`. `Line.handle` and `Paragraph.handle` are gone.
+  `Paragraph.Options` gained a limit; its `Paragraph.Options.base` and
+  `Paragraph.Options.segmentation` are of the Zig types below.
+- These take a pointer to the paragraph or line they read, where they took a
+  copy of its handle: `Line`, `Line.length`, `Line.offset`, `Line.shapingRuns`,
+  `Line.visualRuns`, `Paragraph`, `Paragraph.baseDirection`,
+  `Paragraph.baseLevel`, `Paragraph.encoding`, `Paragraph.graphemeBreaks`,
+  `Paragraph.length`, `Paragraph.levels`, `Paragraph.lineBreaks`,
+  `Paragraph.nextGrapheme`, `Paragraph.previousGrapheme`,
+  `Paragraph.scriptRuns`, `Paragraph.shapingRuns`, `Paragraph.visualRuns`,
+  `Paragraph.wordBreaks`. `Shaper.shapeRun` takes a `*const Paragraph`, and
+  `runDirection` is declared beside it.
+- The segmentation asked for is a packed struct, `.{ .lines = true }`, `.all` or
+  `.none`, where it was a mask: `Paragraph.segmentation`, `Segmentation`,
+  `Segmentation.all`, `Segmentation.graphemes`, `Segmentation.lines`,
+  `Segmentation.none`, `Segmentation.words`, `segmentation`, `segmentationHas`.
+  The functions `segmentation` and `segmentationHas` are gone: read
+  `paragraph.segmentation().lines`.
+- `BaseDirection`, `ScriptRun`, `ShapingRun`, `VisualRun` are Zig types, no
+  longer laid out as C's.
+- The C API has no paragraphs, and `ZTYPESET_RESULT_BUFFER_TOO_SMALL` is 9. A C
+  host brings its own analysis and shapes with `ztypesetShaperShape`. Gone from
+  `ztypeset.h` and from `ztypeset.c` are the functions `c.ztypesetLineCreate`,
+  `c.ztypesetLineDestroy`, `c.ztypesetLineLength`, `c.ztypesetLineOffset`,
+  `c.ztypesetLineShapingRunCount`, `c.ztypesetLineShapingRuns`,
+  `c.ztypesetLineVisualRunCount`, `c.ztypesetLineVisualRuns`,
+  `c.ztypesetParagraphBaseLevel`, `c.ztypesetParagraphCreate`,
+  `c.ztypesetParagraphDestroy`, `c.ztypesetParagraphEncoding`,
+  `c.ztypesetParagraphGraphemeBreaks`, `c.ztypesetParagraphLength`,
+  `c.ztypesetParagraphLevels`, `c.ztypesetParagraphLineBreaks`,
+  `c.ztypesetParagraphNextGrapheme`, `c.ztypesetParagraphPreviousGrapheme`,
+  `c.ztypesetParagraphScriptRunCount`, `c.ztypesetParagraphScriptRuns`,
+  `c.ztypesetParagraphSegmentation`, `c.ztypesetParagraphShapingRunCount`,
+  `c.ztypesetParagraphShapingRuns`, `c.ztypesetParagraphVisualRunCount`,
+  `c.ztypesetParagraphVisualRuns`, `c.ztypesetParagraphWordBreaks`,
+  `c.ztypesetShaperShapeRun`, `c.ztypesetSheenbidiVersion`,
+  `c.ztypesetUnibreakVersion`; and the types and values `c.BaseDirection`,
+  `c.BaseDirection.auto`, `c.BaseDirection.ltr`, `c.BaseDirection.rtl`,
+  `c.Line`, `c.Paragraph`, `c.Result.bidi_failed`, `c.ScriptRun`,
+  `c.ScriptRun.length`, `c.ScriptRun.offset`, `c.ScriptRun.script`,
+  `c.Segmentation`, `c.Segmentation.all`, `c.Segmentation.graphemes`,
+  `c.Segmentation.lines`, `c.Segmentation.none`, `c.Segmentation.words`,
+  `c.ShapingRun`, `c.ShapingRun.length`, `c.ShapingRun.level`,
+  `c.ShapingRun.offset`, `c.ShapingRun.script`, `c.VisualRun`,
+  `c.VisualRun.length`, `c.VisualRun.level`, `c.VisualRun.offset`,
+  `c.break_allowed`, `c.break_mandatory`, `c.break_none`.
+- The ABI's layout and probe lost the fields of those types:
+  `c.AbiLayout.base_direction_last`, `c.AbiLayout.base_direction_size`,
+  `c.AbiLayout.script_run_align`, `c.AbiLayout.script_run_size`,
+  `c.AbiLayout.segmentation_last`, `c.AbiLayout.segmentation_size`,
+  `c.AbiLayout.visual_run_align`, `c.AbiLayout.visual_run_size`,
+  `c.AbiProbe.script_run`, `c.AbiProbe.shaping_run`, `c.AbiProbe.visual_run`.
+- `sheenbidiVersion`, `unibreakVersion` are gone with the libraries, and so are
+  the `sheenbidi` and `unibreak` artifacts.
+- `Error` lost `BidiFailed` and gained `BitmapTooLarge`, so the error set of
+  everything that returns it changed: `Face.decomposeOutline`,
+  `Face.glyphExtents`, `Face.metric`, `Face.metricWithFallback`, `Face.metrics`,
+  `Face.renderGlyph`, `Face.setPixelSize`, `Face.setStroke`,
+  `Face.setSyntheticBold`, `Face.setSyntheticOblique`, `Face.setTransform`,
+  `Face.stroke`, `Face.transform`, `Font.axis`, `Font.charmap`,
+  `Font.coveredPrefix`, `Font.face`, `Font.namedInstanceCoords`,
+  `Font.namedInstanceName`, `Font.namedInstanceNameLen`, `Font.selectCharmap`,
+  `Font.selectCharmapEncoding`, `Font.setNamedInstance`, `Font.setVariations`,
+  `Font.variation`, `Library.countFaces`, `Library.createFont`, `Library.init`,
+  `Library.setSdfSpread`, `Shaper.extents`, `Shaper.init`, `Shaper.shape`,
+  `Shaper.shapeRange`.
 - A glyph whose bitmap would take more than 16 MiB is `error.BitmapTooLarge`.
   `Library.setMaxBitmap` moves the limit.
-- The `shared` and `sanitize_c` build options, `ztypeset.options` and
-  `ztypeset.pins` are gone: a package's options make a second instance of it for
-  each set of arguments. The versions linked are `freetypeVersion` and
-  `harfbuzzVersion`. The `sheenbidi` and `unibreak` artifacts are gone.
+- The `shared` and `sanitize_c` build options are gone: a package's options make
+  a second instance of it for each set of arguments. The versions linked are
+  `freetypeVersion` and `harfbuzzVersion`; gone are `options`, `pins`,
+  `pins.Pin`, `pins.Pin.commit`, `pins.Pin.name`, `pins.Pin.tag`,
+  `pins.Pin.url`, `pins.Pin.version`, `pins.Version`, `pins.Version.eql`,
+  `pins.Version.format`, `pins.Version.major`, `pins.Version.minor`,
+  `pins.Version.patch`, `pins.all`, `pins.freetype`, `pins.harfbuzz`,
+  `pins.libunibreak`, `pins.sheenbidi`.
 - Requires Zig 0.17.1.
 
 ### Added
