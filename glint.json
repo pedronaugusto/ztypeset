@@ -1,0 +1,8 @@
+{
+  "seams": [
+    { "file": "src/c.zig", "rules": ["P007"], "reason": "the C boundary: every extern ztypeset.h declares, each held to the header at compile time by src/testing/abi.zig" },
+    { "file": "src/bidi.zig", "rules": ["P007"], "reason": "a break array, whose bytes ztypeset.h gives as ZtypesetBreak values" },
+    { "file": "src/span.zig", "rules": ["P007"], "reason": "the one place a pointer and count from C become a slice" },
+    { "file": "src/memory.zig", "rules": ["P007"], "reason": "the allocator bridge: the user pointer is the slot setAllocator stored, and each block's size and alignment are the ones its allocation recorded" }
+  ]
+}

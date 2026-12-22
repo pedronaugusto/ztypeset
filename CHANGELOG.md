@@ -1,54 +1,23 @@
 # Changelog
 
-Every version of ztypeset, newest first, and the rules the numbers follow.
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before
+1.0 the minor is the breaking one.
 
-**No dates.** Git holds when each change landed, precisely and without anyone
-typing it; a date written here would be a second home for that, and a second
-home is the one that goes quietly wrong. What this file records is what
-changed and what it costs a consumer.
+A minor moves when a consumer has to change or be recompiled: an entry point, an
+enumerator or a shared struct came, went or changed. `ztypesetVersion()` against
+the `ZTYPESET_VERSION_*` macros says whether a program linked the library its
+header describes.
 
-## How ztypeset is versioned
+## [Unreleased]
 
-`ffi/ztypeset.h`'s `ZTYPESET_VERSION_MAJOR`, `ZTYPESET_VERSION_MINOR` and
-`ZTYPESET_VERSION_PATCH` are the one home for ztypeset's version. `build.zig.zon`
-and the newest heading in this file mirror them, and `ci/measurements.sh
---check` fails if the three disagree — so a bump that reaches two of the three
-is a red gate, not a discovery someone makes later.
+### Breaking
 
-The major is 0, so the **minor is the breaking position**:
-
-| bump | means |
-|---|---|
-| **minor** | a consumer compiled against the previous header must be recompiled. The layout of a shared struct changed, an enum gained or renumbered an enumerator or changed tag size, an entry point's signature changed, or one was added or removed. |
-| **patch** | behaviour, fixes, tests, documentation, or a re-vendor that moves no declaration in `ffi/ztypeset.h`. |
-
-A **new** entry point or a **new** enumerator is a minor bump too, and
-deliberately: `ztypesetAbiLayout` reports each enum's last value and
-`ci/api-surface.sh` counts the entry points, so a consumer that checks the
-handshake can see the difference — and code that switches exhaustively on an
-enum is entitled to be told rather than to fall through a default.
-
-Three rules bind every ABI change, and each is gated rather than written down
-and hoped for:
-
-1. **It lands as one commit.** The header, `build.zig.zon`, this file, the
-   `ZtypesetAbiLayout` handshake, the `ztypesetAbiProbe` markers and the Zig mirror
-   in `src/c.zig` move together. `src/abi_check.zig` fails the build if the
-   mirror lags the header; the layout and probe tests fail if the handshake
-   lags either.
-2. **The handshake grows with the struct.** A field added to a shared struct
-   without its offset appearing in `ZtypesetAbiLayout` is a field no consumer can
-   check for, which is the whole failure mode the handshake exists to prevent.
-3. **A version is not a promise about the library you linked.** Compare
-   `ztypesetVersion()` against the `ZTYPESET_VERSION_*` macros at startup, and read
-   `ztypesetAbiLayout` if the two builds could ever differ — the macros describe
-   the header you compiled with, the function describes the library you got.
-
-The vendored upstreams have their own versions, recorded in `UPSTREAM.md` with
-`src/pins.zig` as their one home and `ci/verify-vendor.sh` as their gate. They
-move independently of this number.
-
-## Unreleased
+- The `shared` and `sanitize_c` build options and `ztypeset.options` are gone: a
+  package's options make a second instance of it for each set of arguments. The
+  tests build the sanitized libraries themselves.
+- Requires Zig 0.17.1.
 
 ### Fixed
 
@@ -59,7 +28,7 @@ move independently of this number.
   twice, and a link of the library's objects together, as a cross compile to
   x86_64 Linux makes, refused it (`ld.lld: duplicate symbol`).
 
-## 0.3.0
+## [0.3.0] - 2026-10-17
 
 ### Changed
 
@@ -79,7 +48,7 @@ move independently of this number.
     removed `**`. One test, for `reflect.zig`, is new: 148 tests, 296
     executions.
 
-## 0.2.1
+## [0.2.1] - 2026-09-04
 
 ### Fixed
 
@@ -123,15 +92,35 @@ move independently of this number.
   reporter was written for arrived as a bare "terminated with signal BUS",
   naming no phase, which is the outcome it exists to prevent.
 
-## 0.2.0
+## [0.2.0] - 2026-09-02
 
-### Renamed
+### Breaking
 
 - The package: **ztext is now ztypeset**, and every name follows — the C
   prefix (`ztypeset*` / `Ztypeset*` / `ZTYPESET_*`), the headers
   (`ffi/ztypeset.h`), the Zig module and the repository. Nothing keeps the old
   spellings: the library was never published under them, so there is no
   consumer to break and no compatibility alias to carry.
+
+Measured on x86_64-windows, both the gnu and the MSVC ABI:
+
+| type | 0.1.0 | 0.2.0 | |
+|---|---|---|---|
+| `ZtypesetGlyph` | 24 B | 28 B | `flags` at offset 8, after `cluster` |
+| `ZtypesetGlyphBitmap` | 32 B | 40 B | `format` at offset 8, immediately after `pixels` — it has to be read before they are interpreted. `width`, `height` and `pitch` are unchanged in size and moved meaning: pixels and bytes-per-pixel-row, which are what they already were for A8 and SDF |
+| `ZtypesetCharmap` | — | 8 B | new: `platform_id`, `encoding_id`, `encoding` |
+| `ZtypesetMatrix` | — | 16 B | new: `xx`, `xy`, `yx`, `yy` |
+| `ZtypesetAbiLayout` | 192 B | 288 B | `charmap_size`, `charmap_align`, `matrix_size`, `matrix_align`, `stroke_size`, `stroke_align`, `line_cap_size`, `line_cap_last`, `line_join_size`, `line_join_last`, `stroke_style_size`, `stroke_style_last`, `glyph_offset_flags`, `glyph_bitmap_offset_format`, `bitmap_format_size`, `bitmap_format_last`, `encoding_size`, `encoding_last`, `segmentation_size`, `segmentation_last`, `glyph_flag_size`, `glyph_flag_last`, `metric_size`, `metric_count` |
+
+`ZtypesetMetric` reports a **count** rather than a last value, alone among the
+enums in the handshake: its enumerators are four-character OpenType tags, so
+"the highest one" is an accident of spelling and says nothing about the range.
+The count is generated from `ZTYPESET_METRIC_LIST`, which is also what the enum
+itself is generated from, so it cannot be a number someone forgot to raise.
+
+`ztypesetAbiProbe` writes a marker into each new field, so a consumer's mirror is
+checked against what the library does rather than against what the header
+says.
 
 ### Added
 
@@ -184,30 +173,6 @@ move independently of this number.
   `Font.variantGlyphIndex`, `Font.namedInstanceCount`,
   `Font.namedInstanceCoords`, `Font.namedInstanceName`,
   `Font.namedInstanceNameLen` and `Font.setNamedInstance`.
-
-### Changed — ABI
-
-Measured on x86_64-windows, both the gnu and the MSVC ABI:
-
-| type | 0.1.0 | 0.2.0 | |
-|---|---|---|---|
-| `ZtypesetGlyph` | 24 B | 28 B | `flags` at offset 8, after `cluster` |
-| `ZtypesetGlyphBitmap` | 32 B | 40 B | `format` at offset 8, immediately after `pixels` — it has to be read before they are interpreted. `width`, `height` and `pitch` are unchanged in size and moved meaning: pixels and bytes-per-pixel-row, which are what they already were for A8 and SDF |
-| `ZtypesetCharmap` | — | 8 B | new: `platform_id`, `encoding_id`, `encoding` |
-| `ZtypesetMatrix` | — | 16 B | new: `xx`, `xy`, `yx`, `yy` |
-| `ZtypesetAbiLayout` | 192 B | 288 B | `charmap_size`, `charmap_align`, `matrix_size`, `matrix_align`, `stroke_size`, `stroke_align`, `line_cap_size`, `line_cap_last`, `line_join_size`, `line_join_last`, `stroke_style_size`, `stroke_style_last`, `glyph_offset_flags`, `glyph_bitmap_offset_format`, `bitmap_format_size`, `bitmap_format_last`, `encoding_size`, `encoding_last`, `segmentation_size`, `segmentation_last`, `glyph_flag_size`, `glyph_flag_last`, `metric_size`, `metric_count` |
-
-`ZtypesetMetric` reports a **count** rather than a last value, alone among the
-enums in the handshake: its enumerators are four-character OpenType tags, so
-"the highest one" is an accident of spelling and says nothing about the range.
-The count is generated from `ZTYPESET_METRIC_LIST`, which is also what the enum
-itself is generated from, so it cannot be a number someone forgot to raise.
-
-`ztypesetAbiProbe` writes a marker into each new field, so a consumer's mirror is
-checked against what the library does rather than against what the header
-says.
-
-### Added
 
 - **A paragraph runs the segmentation passes it is asked for.**
   `ztypesetParagraphCreate` takes a `segmentation` mask of `ZtypesetSegmentation`
@@ -873,12 +838,16 @@ says.
   into one helper rather than copied; a second copy that forgot one of those
   four steps produces text that merely spaces wrongly.
 
-## 0.1.0
+## [0.1.0] - 2026-08-24
 
-The initial ABI: the entry points, the plain-data types, the
-`ztypesetAbiLayout`/`ztypesetAbiProbe` handshake, and the vendored FreeType,
-HarfBuzz, SheenBidi and libunibreak that stand behind them.
+### Added
 
-This file starts here rather than reconstructing what came before it. The
-commit history is the record of that, and a summary written after the fact
-would be a second home for it with none of its precision.
+- The initial ABI: the entry points, the plain-data types, the
+  `ztypesetAbiLayout`/`ztypesetAbiProbe` handshake, and the vendored FreeType,
+  HarfBuzz, SheenBidi and libunibreak that stand behind them.
+
+[Unreleased]: https://github.com/pedronaugusto/ztypeset/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/pedronaugusto/ztypeset/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/pedronaugusto/ztypeset/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/pedronaugusto/ztypeset/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/pedronaugusto/ztypeset/releases/tag/v0.1.0

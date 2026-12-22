@@ -128,7 +128,7 @@ fn slotFor(gpa: std.mem.Allocator) err.Error!*std.mem.Allocator {
 /// handle can reach it, so a temporary is fine:
 ///
 /// ```zig
-/// var gpa_state: std.heap.DebugAllocator(.{}) = .init;
+/// var gpa_state: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
 /// try ztypeset.setAllocator(gpa_state.allocator());
 /// ```
 ///

@@ -10,9 +10,9 @@
 //! are the paragraph laid out as one line; when a host wraps, it hands each
 //! range back through `Line`.
 
-const std = @import("std");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const span = @import("span.zig");
 const types = @import("types.zig");
 const text_mod = @import("text.zig");
 
@@ -116,10 +116,7 @@ pub const Paragraph = struct {
     /// whitespace for a particular line. Where the two differ, `Line`'s visual
     /// runs are the authority.
     pub fn levels(self: Paragraph) []const u8 {
-        const len = self.length();
-        if (len == 0) return &.{};
-        const ptr = c.ztypesetParagraphLevels(self.handle) orelse return &.{};
-        return ptr[0..len];
+        return span.of(u8, c.ztypesetParagraphLevels(self.handle), self.length());
     }
 
     /// Where a line MAY break, one entry per code unit, describing the
@@ -146,10 +143,7 @@ pub const Paragraph = struct {
     }
 
     fn breakSlice(self: Paragraph, ptr: ?[*]const u8) []const types.Break {
-        const len = self.length();
-        if (len == 0) return &.{};
-        const raw = ptr orelse return &.{};
-        return @as([*]const types.Break, @ptrCast(raw))[0..len];
+        return span.of(types.Break, @ptrCast(ptr), self.length());
     }
 
     /// The next grapheme boundary at or after `offset`, for moving a caret
@@ -170,18 +164,12 @@ pub const Paragraph = struct {
     /// This is the paragraph laid out as ONE line, which is right for a label
     /// and wrong for anything that wraps -- see `line`.
     pub fn visualRuns(self: Paragraph) []const types.VisualRun {
-        const count = c.ztypesetParagraphVisualRunCount(self.handle);
-        if (count == 0) return &.{};
-        const ptr = c.ztypesetParagraphVisualRuns(self.handle) orelse return &.{};
-        return ptr[0..count];
+        return span.of(types.VisualRun, c.ztypesetParagraphVisualRuns(self.handle), c.ztypesetParagraphVisualRunCount(self.handle));
     }
 
     /// Runs of one script in LOGICAL order.
     pub fn scriptRuns(self: Paragraph) []const types.ScriptRun {
-        const count = c.ztypesetParagraphScriptRunCount(self.handle);
-        if (count == 0) return &.{};
-        const ptr = c.ztypesetParagraphScriptRuns(self.handle) orelse return &.{};
-        return ptr[0..count];
+        return span.of(types.ScriptRun, c.ztypesetParagraphScriptRuns(self.handle), c.ztypesetParagraphScriptRunCount(self.handle));
     }
 
     /// What to actually shape: visual runs intersected with script runs, in
@@ -192,10 +180,7 @@ pub const Paragraph = struct {
     /// exposed for callers doing something else with them -- shaping straight
     /// from `visualRuns` is wrong the moment a run spans two scripts.
     pub fn shapingRuns(self: Paragraph) []const types.ShapingRun {
-        const count = c.ztypesetParagraphShapingRunCount(self.handle);
-        if (count == 0) return &.{};
-        const ptr = c.ztypesetParagraphShapingRuns(self.handle) orelse return &.{};
-        return ptr[0..count];
+        return span.of(types.ShapingRun, c.ztypesetParagraphShapingRuns(self.handle), c.ztypesetParagraphShapingRunCount(self.handle));
     }
 
     /// Reorders one range of this paragraph as its own line.
@@ -245,19 +230,13 @@ pub const Line = struct {
     /// Runs of one embedding level in VISUAL order, with L1 and L2 applied
     /// over this line.
     pub fn visualRuns(self: Line) []const types.VisualRun {
-        const count = c.ztypesetLineVisualRunCount(self.handle);
-        if (count == 0) return &.{};
-        const ptr = c.ztypesetLineVisualRuns(self.handle) orelse return &.{};
-        return ptr[0..count];
+        return span.of(types.VisualRun, c.ztypesetLineVisualRuns(self.handle), c.ztypesetLineVisualRunCount(self.handle));
     }
 
     /// What to actually shape for this line: its visual runs intersected with
     /// the paragraph's script runs.
     pub fn shapingRuns(self: Line) []const types.ShapingRun {
-        const count = c.ztypesetLineShapingRunCount(self.handle);
-        if (count == 0) return &.{};
-        const ptr = c.ztypesetLineShapingRuns(self.handle) orelse return &.{};
-        return ptr[0..count];
+        return span.of(types.ShapingRun, c.ztypesetLineShapingRuns(self.handle), c.ztypesetLineShapingRunCount(self.handle));
     }
 };
 

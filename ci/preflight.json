@@ -1,0 +1,38 @@
+{
+  "site": {"description": "Text shaping, bidi, line breaking and glyph rasterisation over FreeType and HarfBuzz", "category": "graphics", "license": "MIT"},
+  "policy": "family",
+  "sources": ["src"],
+  "test_roots": ["src/tests.zig"],
+  "test_dependencies": ["fonts", "shakedown", "upstream_h", "ztypeset_h"],
+  "binary": ["libs/**", "tests/fonts/**"],
+  "shipped": {
+    "ffi": "the C boundary, which build() compiles",
+    "libs": "the upstream sources, which build() compiles",
+    "LICENSES.md": "the licences of the upstreams a build links"
+  },
+  "docs": {
+    "zig build docs -- usage": {
+      "source": "examples/quickstart.zig",
+      "region": "usage",
+      "imports": ["ztypeset"]
+    },
+    "zig build docs -- wrapping": {
+      "source": "examples/quickstart.zig",
+      "region": "wrapping",
+      "want_import": false
+    }
+  },
+  "extra_checks": [
+    ["zig", "build", "check-consumer"],
+    ["zig", "build", "check-coverage"],
+    ["zig", "build", "check-ignored"]
+  ],
+  "glint": {
+    "rules": [
+      {"id": "P003", "level": "gate"},
+      {"id": "Z026", "level": "gate"},
+      {"id": "A001", "level": "gate"},
+      {"id": "A004", "level": "gate"}
+    ]
+  }
+}

@@ -1,25 +1,33 @@
 .{
     .name = .ztypeset,
     .version = "0.3.0",
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
     .fingerprint = 0x80c7e130cee261e8,
     .paths = .{
         "build.zig",
         "build.zig.zon",
-        "ci",
-        "docs",
-        ".github",
-        "examples",
         "ffi",
         "libs",
         "src",
-        "tests",
         "CHANGELOG.md",
-        "CONTRIBUTING.md",
         "LICENSE",
         "LICENSES.md",
         "README.md",
-        "SECURITY.md",
-        "UPSTREAM.md",
+    },
+    .dev_dependencies = .{
+        .preflight = .{
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.23.2#07dfcc51ee2379ba889c9ffd90486552b648ebcf",
+            .hash = "preflight-0.23.2-LX1ZwpvJOACIjUF5VkbHYCdvspzR8l52UEW-e8KvxMUb",
+        },
+        .shakedown = .{
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.8.1#cb845fd9aac60d062dda8678d95c7cb4a6992484",
+            .hash = "shakedown-0.8.1-BR8U41mwHQC6oV4qjnBXnYkB3JY0hXaB0hKNI6G2yL6C",
+        },
+    },
+    .dependencies = .{
+        .aegis = .{
+            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.1#1114a8af2ebaa48bee6aa21ba89f077ed6ea65a0",
+            .hash = "aegis-0.5.1-rsxourZqDgA5PtZgqxWGXDk3Pi5lhNR_x5RuATjKxETM",
+        },
     },
 }

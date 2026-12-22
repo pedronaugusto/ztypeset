@@ -13,6 +13,7 @@
 const std = @import("std");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const span = @import("span.zig");
 const types = @import("types.zig");
 const text_mod = @import("text.zig");
 
@@ -545,9 +546,9 @@ pub const Face = struct {
 /// `width`. It stays because the day a colour format arrives is the day a
 /// slice computed from `width` alone would be wrong.
 pub fn bitmapRows(bitmap: types.GlyphBitmap) ?[]const u8 {
-    const pixels = bitmap.pixels orelse return null;
+    if (bitmap.pixels == null) return null;
     if (bitmap.pitch <= 0) return null;
     const pitch: usize = @intCast(bitmap.pitch);
     const total = std.math.mul(usize, pitch, bitmap.height) catch return null;
-    return pixels[0..total];
+    return span.of(u8, bitmap.pixels, total);
 }

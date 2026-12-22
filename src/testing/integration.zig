@@ -14,7 +14,7 @@
 
 const std = @import("std");
 const reflect = @import("reflect.zig");
-const ztypeset = @import("ztypeset.zig");
+const ztypeset = @import("../ztypeset.zig");
 const fonts = @import("fonts");
 
 /// `s` `n` times over: what `s ** n` spelled before Zig 0.17 removed the operator.
@@ -124,6 +124,12 @@ fn expectGlyphIds(glyphs: []const ztypeset.Glyph, expected: []const u32) !void {
 //=============================================================================
 // Faces
 //=============================================================================
+
+test "the suite runs with the environment HarfBuzz would read set against it" {
+    // tests/environment.c set it, before anything here ran.
+    const list = std.c.getenv("HB_SHAPER_LIST") orelse return error.NoHostileEnvironment;
+    try std.testing.expectEqualStrings("fallback", std.mem.span(list));
+}
 
 test "a face reports the metrics its font actually declares" {
     const fixture = try Fixture.init();
@@ -3670,14 +3676,14 @@ test "versions format the way a log line needs" {
     const synthetic = ztypeset.Version{ .major = 3, .minor = 14, .patch = 159 };
     try std.testing.expectEqualStrings(
         "3.14.159",
-        try std.fmt.bufPrint(&buffer, "{f}", .{synthetic}),
+        try std.mem.print(&buffer, "{f}", .{synthetic}),
     );
 
     var expected: [64]u8 = undefined;
     const v = ztypeset.version();
     try std.testing.expectEqualStrings(
-        try std.fmt.bufPrint(&expected, "{d}.{d}.{d}", .{ v.major, v.minor, v.patch }),
-        try std.fmt.bufPrint(&buffer, "{f}", .{v}),
+        try std.mem.print(&expected, "{d}.{d}.{d}", .{ v.major, v.minor, v.patch }),
+        try std.mem.print(&buffer, "{f}", .{v}),
     );
 }
 
@@ -3794,11 +3800,11 @@ test "a library keeps its own allocator when the global one is replaced" {
     // The wrapper used to hand C a pointer to a single mutable global, which
     // defeated the C side's per-library capture entirely: swapping the
     // allocator and then destroying a library handed its FreeType blocks to an
-    // allocator that had never issued them, and Zig's DebugAllocator aborts on
+    // allocator that had never issued them, and Zig's SafeAllocator aborts on
     // exactly that. `setAllocator` copying each allocator into a slot of its
     // own is what makes this work, and this is the test that says so.
-    var first_state: std.heap.DebugAllocator(.{}) = .init;
-    var second_state: std.heap.DebugAllocator(.{}) = .init;
+    var first_state: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
+    var second_state: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     const first = first_state.allocator();
     const second = second_state.allocator();
 
@@ -3831,8 +3837,8 @@ test "a library keeps its own allocator when the global one is replaced" {
         other.deinit();
     }
 
-    try std.testing.expectEqual(std.heap.Check.ok, first_state.deinit());
-    try std.testing.expectEqual(std.heap.Check.ok, second_state.deinit());
+    try std.testing.expectEqual(0, first_state.deinit());
+    try std.testing.expectEqual(0, second_state.deinit());
 }
 
 test "shaping runs split a paragraph into spans a shaper can actually take" {
@@ -4448,8 +4454,8 @@ test "a face's glyph buffer belongs to its library, not to whatever is installed
     // made and under a completely different allocator. Charging it there
     // would put one handle's memory in two heaps, and the only symptom would
     // be a host's own accounting quietly not adding up.
-    var first_state: std.heap.DebugAllocator(.{ .enable_memory_limit = true }) = .init;
-    var second_state: std.heap.DebugAllocator(.{ .enable_memory_limit = true }) = .init;
+    var first_state: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
+    var second_state: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
     const first = first_state.allocator();
     const second = second_state.allocator();
 
@@ -4472,8 +4478,8 @@ test "a face's glyph buffer belongs to its library, not to whatever is installed
 
         // Everything from here is nominally the second allocator's.
         try ztypeset.setAllocator(second);
-        const before_first = first_state.total_requested_bytes;
-        const before_second = second_state.total_requested_bytes;
+        const before_first = first_state.allocated_bytes;
+        const before_second = second_state.allocated_bytes;
 
         const glyph = font.glyphIndex('g');
         const bitmap = try face.renderGlyph(glyph, .a8, .normal, 0, 0);
@@ -4485,13 +4491,13 @@ test "a face's glyph buffer belongs to its library, not to whatever is installed
         // buffer.
         try std.testing.expectEqual(
             before_second,
-            second_state.total_requested_bytes,
+            second_state.allocated_bytes,
         );
-        try std.testing.expect(first_state.total_requested_bytes > before_first);
+        try std.testing.expect(first_state.allocated_bytes > before_first);
     }
 
-    try std.testing.expectEqual(std.heap.Check.ok, first_state.deinit());
-    try std.testing.expectEqual(std.heap.Check.ok, second_state.deinit());
+    try std.testing.expectEqual(first_state.allocated_bytes, first_state.freed_bytes);
+    try std.testing.expectEqual(second_state.allocated_bytes, second_state.freed_bytes);
 }
 
 /// UTF-16 for `utf8`, in NATIVE byte order -- which is what ztypeset takes, and

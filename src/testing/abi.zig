@@ -47,7 +47,7 @@
 
 const std = @import("std");
 const reflect = @import("reflect.zig");
-const c = @import("c.zig");
+const c = @import("../c.zig");
 
 const h = @import("ztypeset_h");
 
@@ -240,6 +240,84 @@ const Counts = struct {
     enumerators: usize = 0,
 };
 
+/// One type `c.zig` declares, against the header's of the same name.
+fn checkType(comptime n: *Counts, comptime name: []const u8) void {
+    const Ours = @field(c, name);
+    const cname = typeCName(name);
+    const what = "type " ++ name;
+    n.types += 1;
+
+    switch (@typeInfo(Ours)) {
+        .@"opaque" => {
+            // Nothing to compare but existence: an opaque handle
+            // has no layout on either side, which is the point.
+            const Theirs = theirDecl(cname, what);
+            if (Theirs != type) fail(cname ++ " is not a type in ffi/ztypeset.h");
+            if (@typeInfo(@field(h, cname)) != .@"opaque") {
+                fail(what ++ " is opaque in src/c.zig but not in ffi/ztypeset.h");
+            }
+        },
+        .@"struct" => |s| {
+            _ = theirDecl(cname, what);
+            const Theirs = @field(h, cname);
+            switch (s.layout) {
+                .@"extern" => {
+                    checkStructLayout(what, Ours, Theirs);
+                    n.fields += s.field_names.len;
+                },
+                .@"packed" => fail(what ++ " is a packed struct. ztypeset has no " ++
+                    "bit-mask types today, so there is no tested code here to " ++
+                    "compare one with -- add a case rather than letting it pass."),
+                .auto => fail(what ++ " has automatic layout, so it has no defined " ++
+                    "ABI; declare it extern or packed"),
+            }
+        },
+        .@"enum" => |e| {
+            _ = theirDecl(cname, what);
+            sameSizeAndAlign(what, Ours, @field(h, cname));
+            checkEnumValues(what, Ours, name);
+            n.enumerators += e.field_names.len;
+        },
+        .int, .float, .bool => {
+            _ = theirDecl(cname, what);
+            const Theirs = @field(h, cname);
+            sameSizeAndAlign(what, Ours, Theirs);
+            const oi = @typeInfo(Ours);
+            const ti = @typeInfo(Theirs);
+            if (oi == .int and ti == .int and oi.int.signedness != ti.int.signedness) {
+                fail(what ++ " is " ++ @typeName(Ours) ++ " in src/c.zig but " ++
+                    @typeName(Theirs) ++ " in ffi/ztypeset.h");
+            }
+        },
+        .pointer => {
+            // A callback typedef. translate-c makes every C
+            // function pointer optional; unwrap before comparing.
+            _ = theirDecl(cname, what);
+            const Theirs = @field(h, cname);
+            sameSizeAndAlign(what, Ours, Theirs);
+            const OursFn = @typeInfo(Ours).pointer.child;
+            const TheirsOpt = @typeInfo(Theirs);
+            const TheirsPtr = if (TheirsOpt == .optional) TheirsOpt.optional.child else Theirs;
+            checkFnType(what, OursFn, @typeInfo(TheirsPtr).pointer.child);
+        },
+        else => fail("type " ++ name ++ " is a " ++
+            @tagName(@typeInfo(Ours)) ++ ", which this check does not know how to " ++
+            "compare against the header"),
+    }
+}
+
+/// One constant, whose value is `ours` in `c.zig`.
+fn checkConstant(comptime T: type, comptime name: []const u8, comptime ours: T) void {
+    const cname = constCName(name);
+    _ = theirDecl(cname, "constant " ++ name);
+    const theirs: T = @field(h, cname);
+    if (ours != theirs) {
+        fail("constant " ++ name ++ " is " ++ std.fmt.comptimePrint("{d}", .{ours}) ++
+            " in src/c.zig but " ++ cname ++ " is " ++
+            std.fmt.comptimePrint("{d}", .{theirs}) ++ " in ffi/ztypeset.h");
+    }
+}
+
 /// Every public declaration in `c.zig`, classified and compared. The `else`
 /// arms are compile errors: a declaration this does not know how to check is a
 /// hole in the guard, and a hole should stop the build rather than be counted
@@ -253,68 +331,7 @@ fn sweepOurs() Counts {
 
             // ---- types -----------------------------------------------------
             if (Decl == type) {
-                const Ours = @field(c, d.name);
-                const cname = typeCName(d.name);
-                const what = "type " ++ d.name;
-                n.types += 1;
-
-                switch (@typeInfo(Ours)) {
-                    .@"opaque" => {
-                        // Nothing to compare but existence: an opaque handle
-                        // has no layout on either side, which is the point.
-                        const Theirs = theirDecl(cname, what);
-                        if (Theirs != type) fail(cname ++ " is not a type in ffi/ztypeset.h");
-                        if (@typeInfo(@field(h, cname)) != .@"opaque") {
-                            fail(what ++ " is opaque in src/c.zig but not in ffi/ztypeset.h");
-                        }
-                    },
-                    .@"struct" => |s| {
-                        _ = theirDecl(cname, what);
-                        const Theirs = @field(h, cname);
-                        switch (s.layout) {
-                            .@"extern" => {
-                                checkStructLayout(what, Ours, Theirs);
-                                n.fields += s.field_names.len;
-                            },
-                            .@"packed" => fail(what ++ " is a packed struct. ztypeset has no " ++
-                                "bit-mask types today, so there is no tested code here to " ++
-                                "compare one with -- add a case rather than letting it pass."),
-                            .auto => fail(what ++ " has automatic layout, so it has no defined " ++
-                                "ABI; declare it extern or packed"),
-                        }
-                    },
-                    .@"enum" => |e| {
-                        _ = theirDecl(cname, what);
-                        sameSizeAndAlign(what, Ours, @field(h, cname));
-                        checkEnumValues(what, Ours, d.name);
-                        n.enumerators += e.field_names.len;
-                    },
-                    .int, .float, .bool => {
-                        _ = theirDecl(cname, what);
-                        const Theirs = @field(h, cname);
-                        sameSizeAndAlign(what, Ours, Theirs);
-                        const oi = @typeInfo(Ours);
-                        const ti = @typeInfo(Theirs);
-                        if (oi == .int and ti == .int and oi.int.signedness != ti.int.signedness) {
-                            fail(what ++ " is " ++ @typeName(Ours) ++ " in src/c.zig but " ++
-                                @typeName(Theirs) ++ " in ffi/ztypeset.h");
-                        }
-                    },
-                    .pointer => {
-                        // A callback typedef. translate-c makes every C
-                        // function pointer optional; unwrap before comparing.
-                        _ = theirDecl(cname, what);
-                        const Theirs = @field(h, cname);
-                        sameSizeAndAlign(what, Ours, Theirs);
-                        const OursFn = @typeInfo(Ours).pointer.child;
-                        const TheirsOpt = @typeInfo(Theirs);
-                        const TheirsPtr = if (TheirsOpt == .optional) TheirsOpt.optional.child else Theirs;
-                        checkFnType(what, OursFn, @typeInfo(TheirsPtr).pointer.child);
-                    },
-                    else => fail("type " ++ d.name ++ " is a " ++
-                        @tagName(@typeInfo(Ours)) ++ ", which this check does not know how to " ++
-                        "compare against the header"),
-                }
+                checkType(&n, d.name);
                 continue;
             }
 
@@ -332,43 +349,26 @@ fn sweepOurs() Counts {
                 continue;
             }
 
-            // ---- float constants -------------------------------------------
-            if (@typeInfo(Decl) == .float or @typeInfo(Decl) == .comptime_float) {
-                const cname = constCName(d.name);
-                const what = "constant " ++ d.name;
-                _ = theirDecl(cname, what);
-                const ours_val: f64 = @field(c, d.name);
-                const theirs_val: f64 = @field(h, cname);
-                // Exact, not approximate: both sides are the same decimal
-                // literal, so anything else is a typo in one of them.
-                if (ours_val != theirs_val) {
-                    fail(what ++ " is " ++ std.fmt.comptimePrint("{d}", .{ours_val}) ++
-                        " in src/c.zig but " ++ cname ++ " is " ++
-                        std.fmt.comptimePrint("{d}", .{theirs_val}) ++ " in ffi/ztypeset.h");
-                }
-                n.constants += 1;
-                continue;
-            }
-
             // ---- constants -------------------------------------------------
-            if (@typeInfo(Decl) == .int or @typeInfo(Decl) == .comptime_int or
-                @typeInfo(Decl) == .@"enum")
-            {
-                const cname = constCName(d.name);
-                const what = "constant " ++ d.name;
-                _ = theirDecl(cname, what);
-                const ours_val: i128 = @intCast(if (@typeInfo(Decl) == .@"enum")
-                    @backingInt(@field(c, d.name))
-                else
-                    @field(c, d.name));
-                const theirs_val: i128 = @intCast(@field(h, cname));
-                if (ours_val != theirs_val) {
-                    fail(what ++ " is " ++ std.fmt.comptimePrint("{d}", .{ours_val}) ++
-                        " in src/c.zig but " ++ cname ++ " is " ++
-                        std.fmt.comptimePrint("{d}", .{theirs_val}) ++ " in ffi/ztypeset.h");
-                }
-                n.constants += 1;
-                continue;
+            switch (@typeInfo(Decl)) {
+                // Exact for floats too: both sides are the same decimal
+                // literal, so anything else is a typo in one of them.
+                .float, .comptime_float => {
+                    checkConstant(f64, d.name, @field(c, d.name));
+                    n.constants += 1;
+                    continue;
+                },
+                .int, .comptime_int => {
+                    checkConstant(i128, d.name, @field(c, d.name));
+                    n.constants += 1;
+                    continue;
+                },
+                .@"enum" => {
+                    checkConstant(i128, d.name, @backingInt(@field(c, d.name)));
+                    n.constants += 1;
+                    continue;
+                },
+                else => {},
             }
 
             fail("src/c.zig declares `" ++ d.name ++ "` as a " ++ @tagName(@typeInfo(Decl)) ++
