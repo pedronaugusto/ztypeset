@@ -48,7 +48,7 @@ The vendored upstreams have their own versions, recorded in `UPSTREAM.md` with
 `src/pins.zig` as their one home and `ci/verify-vendor.sh` as their gate. They
 move independently of this number.
 
-## Unreleased
+## 0.3.1
 
 ### Fixed
 
