@@ -178,6 +178,18 @@ ZtypesetResult ztypesetFromFtError(FT_Error error);
 /// after it: an upstream that ran out of memory does not always say so.
 size_t ztypesetRefusals(void);
 
+/// False, with the error detail set, for a font one of whose tables was read
+/// without enough memory. HarfBuzz keeps such a table as an absent one, and
+/// FreeType's autohinter a map, so every later answer would be of a font that
+/// lacks it.
+bool ztypesetFontIsWhole(const ZtypesetFont* font);
+
+/// `result`, or ZTYPESET_RESULT_OUT_OF_MEMORY where an allocation was refused
+/// since `refusals` was read, after which the font is no longer whole. For what
+/// an upstream answers without a word about the memory it lacked.
+ZtypesetResult ztypesetFontSettle(const ZtypesetFont* font, size_t refusals,
+                                  ZtypesetResult result);
+
 //===----------------------------------------------------------------------===//
 // Text
 //
@@ -334,6 +346,9 @@ struct ZtypesetFont {
   /// rule, and none of them needs prose to say so.
   size_t live_faces;
   bool destroy_requested;
+
+  /// See ztypesetFontIsWhole.
+  bool incomplete;
 
   /// The `fvar` axis table, fetched once at creation, or NULL for a static
   /// font. Kept rather than queried per call because FT_Get_MM_Var allocates

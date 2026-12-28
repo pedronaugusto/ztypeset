@@ -71,6 +71,7 @@ static hb_font_t* freetypeFont(ZtypesetFace* face) {
   ztypesetFaceActivate(face);
   if (face->hb_ft_font != NULL) return face->hb_ft_font;
 
+  const size_t refusals = ztypesetRefusals();
   hb_font_t* font = hb_ft_font_create(face->font->ft, NULL);
   if (font == NULL || font == hb_font_get_empty()) return NULL;
 
@@ -89,6 +90,12 @@ static hb_font_t* freetypeFont(ZtypesetFace* face) {
   // this build. Assigned first, because that is what tells the helper below
   // there is a second HarfBuzz font to write.
   ztypesetFaceApplyVariations(face);
+  // Kept only whole: this one is reused for every later shape.
+  if (refusals != ztypesetRefusals()) {
+    face->hb_ft_font = NULL;
+    hb_font_destroy(font);
+    return NULL;
+  }
   return font;
 }
 
@@ -173,6 +180,7 @@ static ZtypesetResult shapeInto(ZtypesetShaper* shaper, ZtypesetFace* face,
                              size_t run_length, ZtypesetDirection direction,
                              uint32_t script,
                              const ZtypesetShapeParams* params) {
+  if (!ztypesetFontIsWhole(face->font)) return ZTYPESET_RESULT_OUT_OF_MEMORY;
   hb_font_t* font = face->hb_font;
   if (params->use_freetype_metrics != 0) {
     font = freetypeFont(face);
@@ -274,8 +282,10 @@ static ZtypesetResult shapeInto(ZtypesetShaper* shaper, ZtypesetFace* face,
 
   // HarfBuzz shapes on without a table or a plan it had no memory for: Arabic
   // comes out unjoined, and the buffer reports no failure.
-  if (!hb_buffer_allocation_successful(buffer) ||
-      refusals != ztypesetRefusals()) {
+  const ZtypesetResult shaped =
+      ztypesetFontSettle(face->font, refusals, ZTYPESET_RESULT_OK);
+  if (shaped != ZTYPESET_RESULT_OK) return shaped;
+  if (!hb_buffer_allocation_successful(buffer)) {
     return ZTYPESET_RESULT_OUT_OF_MEMORY;
   }
 
@@ -427,6 +437,7 @@ ZtypesetResult ztypesetShaperExtents(const ZtypesetShaper* shaper,
   // The same metrics source the shape used. Taking extents from hb-ot-font
   // after shaping with hb-ft would mix two views of the same glyph, and the
   // mismatch would be small enough to be mistaken for rounding.
+  if (!ztypesetFontIsWhole(face->font)) return ZTYPESET_RESULT_OUT_OF_MEMORY;
   hb_font_t* font = face->hb_font;
   if (shaper->used_freetype_metrics) {
     font = freetypeFont(face);
@@ -435,6 +446,7 @@ ZtypesetResult ztypesetShaperExtents(const ZtypesetShaper* shaper,
 
   const ZtypesetGlyph* glyphs = (const ZtypesetGlyph*)shaper->glyphs.data;
   const size_t count = shaper->glyphs.count;
+  const size_t refusals = ztypesetRefusals();
 
   float pen_x = 0.0f;
   float pen_y = 0.0f;
@@ -479,7 +491,11 @@ ZtypesetResult ztypesetShaperExtents(const ZtypesetShaper* shaper,
 
   out->x_advance = pen_x;
   out->y_advance = pen_y;
-  return ZTYPESET_RESULT_OK;
+  // A glyph HarfBuzz had no memory to measure is one without ink.
+  const ZtypesetResult result =
+      ztypesetFontSettle(face->font, refusals, ZTYPESET_RESULT_OK);
+  if (result != ZTYPESET_RESULT_OK) memset(out, 0, sizeof(*out));
+  return result;
 }
 
 //===----------------------------------------------------------------------===//
@@ -565,6 +581,11 @@ void ztypesetWarmup(void) {
   // face; an empty font is enough to trigger it and owns nothing.
   hb_font_t* probe = hb_font_create(hb_face_get_empty());
   if (probe == NULL) return;
+
+  // The FT_Library hb-ft opens for itself (hb-ft.cc). HarfBuzz falls back to it
+  // for a font it had no memory to give its own functions, as the autohinter's
+  // are given.
+  hb_ft_font_set_funcs(probe);
   hb_ot_font_set_funcs(probe);
 
   // The sinks that measure a glyph by painting or drawing it, for a colour

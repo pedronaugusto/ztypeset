@@ -44,7 +44,15 @@ ZtypesetResult ztypesetLibraryCreate(ZtypesetLibrary** out) {
     return ztypesetFromFtError(error);
   }
 
+  // It reports nothing: a module it had no memory for is left out, and the
+  // library goes on without an autohinter, a renderer or a font format.
+  const size_t refusals = ztypesetRefusals();
   FT_Add_Default_Modules(library->ft);
+  if (refusals != ztypesetRefusals()) {
+    FT_Done_Library(library->ft);
+    ztypesetFree(library);
+    return ZTYPESET_RESULT_OUT_OF_MEMORY;
+  }
   library->sdf_spread = 8u;  // FreeType's DEFAULT_SPREAD
   library->max_bitmap = ZTYPESET_MAX_BITMAP_DEFAULT;
 
@@ -542,6 +550,22 @@ ZtypesetResult ztypesetFontCoveredPrefix(const ZtypesetFont* font,
 // Face
 //===----------------------------------------------------------------------===//
 
+bool ztypesetFontIsWhole(const ZtypesetFont* font) {
+  if (!font->incomplete) return true;
+  ztypesetSetErrorDetail(
+      "the font lacks a table there was no memory for; destroy it");
+  return false;
+}
+
+ZtypesetResult ztypesetFontSettle(const ZtypesetFont* font, size_t refusals,
+                                  ZtypesetResult result) {
+  if (refusals == ztypesetRefusals()) return result;
+  // Const is what the caller of a question sees; no font is made const, and
+  // both upstreams fill in theirs as they answer.
+  ((ZtypesetFont*)font)->incomplete = true;
+  return ZTYPESET_RESULT_OUT_OF_MEMORY;
+}
+
 void ztypesetFaceActivate(const ZtypesetFace* face) {
   FT_Activate_Size(face->ft_size);
 }
@@ -591,6 +615,7 @@ ZtypesetResult ztypesetFaceCreate(ZtypesetFont* font, float width, float height,
     ztypesetSetErrorDetail("the font has already been destroyed");
     return ZTYPESET_RESULT_INVALID_ARGUMENT;
   }
+  if (!ztypesetFontIsWhole(font)) return ZTYPESET_RESULT_OUT_OF_MEMORY;
 
   ZtypesetLibrary* library = font->library;
   ZtypesetFace* face = (ZtypesetFace*)ztypesetAllocFrom(
@@ -603,14 +628,18 @@ ZtypesetResult ztypesetFaceCreate(ZtypesetFont* font, float width, float height,
   face->transform.xx = 1.0f;
   face->transform.yy = 1.0f;
 
+  const size_t refusals = ztypesetRefusals();
   const FT_Error error = FT_New_Size(font->ft, &face->ft_size);
   if (error != FT_Err_Ok) {
     ztypesetFreeFrom(library->allocator, face);
     return ztypesetFromFtError(error);
   }
 
-  face->hb_font = hb_font_create(font->hb_face);
-  if (face->hb_font == NULL || face->hb_font == hb_font_get_empty()) {
+  // Without functions, because hb_font_create answers a refused allocation for
+  // its own with FreeType's, out of a second FT_Library it keeps for the life
+  // of the process.
+  face->hb_font = hb_font_create_without_funcs_or_fail(font->hb_face);
+  if (face->hb_font == NULL) {
     destroyFaceParts(face);
     ztypesetFreeFrom(library->allocator, face);
     return ZTYPESET_RESULT_OUT_OF_MEMORY;
@@ -632,9 +661,11 @@ ZtypesetResult ztypesetFaceCreate(ZtypesetFont* font, float width, float height,
   ztypesetFaceApplyVariations(face);
 
   const ZtypesetResult sized = ztypesetFaceSetPixelSize(face, width, height);
-  if (sized != ZTYPESET_RESULT_OK) {
+  // HarfBuzz leaves out the functions or the coordinates it had no memory for.
+  const ZtypesetResult whole = ztypesetFontSettle(font, refusals, sized);
+  if (whole != ZTYPESET_RESULT_OK) {
     ztypesetFaceDestroy(face);
-    return sized;
+    return whole;
   }
 
   *out = face;
@@ -846,15 +877,18 @@ ZtypesetResult ztypesetFaceMetric(const ZtypesetFace* face,
   // its own variation coordinates, and hb_ot_font_set_funcs made its glyph
   // callbacks HarfBuzz's own. Nothing here reaches the FT_Face, so nothing here
   // depends on which sibling face last used it.
+  if (!ztypesetFontIsWhole(face->font)) return ZTYPESET_RESULT_OUT_OF_MEMORY;
+  const size_t refusals = ztypesetRefusals();
   hb_position_t position = 0;
-  if (!hb_ot_metrics_get_position(face->hb_font, (hb_ot_metrics_tag_t)metric,
-                                  &position)) {
-    return ZTYPESET_RESULT_UNSUPPORTED;
-  }
+  const bool found = hb_ot_metrics_get_position(
+      face->hb_font, (hb_ot_metrics_tag_t)metric, &position);
+  const ZtypesetResult result = ztypesetFontSettle(
+      face->font, refusals,
+      found ? ZTYPESET_RESULT_OK : ZTYPESET_RESULT_UNSUPPORTED);
 
   // The scale is 26.6 pixels; see setPixelSizeFixed.
-  *out = ztypesetFrom266(position);
-  return ZTYPESET_RESULT_OK;
+  if (result == ZTYPESET_RESULT_OK) *out = ztypesetFrom266(position);
+  return result;
 }
 
 ZtypesetResult ztypesetFaceMetricWithFallback(const ZtypesetFace* face,
@@ -867,13 +901,17 @@ ZtypesetResult ztypesetFaceMetricWithFallback(const ZtypesetFace* face,
     return ZTYPESET_RESULT_INVALID_ARGUMENT;
   }
 
+  if (!ztypesetFontIsWhole(face->font)) return ZTYPESET_RESULT_OUT_OF_MEMORY;
+  const size_t refusals = ztypesetRefusals();
   hb_position_t position = 0;
   // Returns void: there is always an answer, which is the whole difference
   // between this and the call above.
   hb_ot_metrics_get_position_with_fallback(
       face->hb_font, (hb_ot_metrics_tag_t)metric, &position);
-  *out = ztypesetFrom266(position);
-  return ZTYPESET_RESULT_OK;
+  const ZtypesetResult result =
+      ztypesetFontSettle(face->font, refusals, ZTYPESET_RESULT_OK);
+  if (result == ZTYPESET_RESULT_OK) *out = ztypesetFrom266(position);
+  return result;
 }
 
 //===----------------------------------------------------------------------===//
@@ -1012,7 +1050,9 @@ ZtypesetResult ztypesetFontVariation(const ZtypesetFont* font, uint32_t index,
 /// spaces wrongly.
 static ZtypesetResult commitCoordinates(ZtypesetFont* font,
                                         const FT_Fixed* wanted) {
+  if (!ztypesetFontIsWhole(font)) return ZTYPESET_RESULT_OUT_OF_MEMORY;
   const FT_UInt num_axis = font->mm->num_axis;
+  const size_t refusals = ztypesetRefusals();
 
   // FreeType takes a non-const array although it only reads it; the cast is
   // the whole of the difference.
@@ -1046,7 +1086,8 @@ static ZtypesetResult commitCoordinates(ZtypesetFont* font,
     if (sized != ZTYPESET_RESULT_OK && result == ZTYPESET_RESULT_OK) result =
         sized;
   }
-  return result;
+  // A face HarfBuzz had no memory to move is still at the previous instance.
+  return ztypesetFontSettle(font, refusals, result);
 }
 
 ZtypesetResult ztypesetFontSetVariations(ZtypesetFont* font,
@@ -1174,11 +1215,23 @@ ZtypesetResult ztypesetFontNamedInstanceName(const ZtypesetFont* font,
     return ZTYPESET_RESULT_INVALID_ARGUMENT;
   }
 
+  if (!ztypesetFontIsWhole(font)) {
+    *size = 0u;
+    return ZTYPESET_RESULT_OUT_OF_MEMORY;
+  }
+
   const hb_ot_name_id_t id = (hb_ot_name_id_t)style->strid;
   // Both out parameters NULL asks for the length alone. HarfBuzz returns the
   // full length in bytes, excluding the NUL, whatever the buffer could hold.
+  const size_t refusals = ztypesetRefusals();
   const unsigned int needed =
       hb_ot_name_get_utf8(font->hb_face, id, HB_LANGUAGE_INVALID, NULL, NULL);
+  const ZtypesetResult whole =
+      ztypesetFontSettle(font, refusals, ZTYPESET_RESULT_OK);
+  if (whole != ZTYPESET_RESULT_OK) {
+    *size = 0u;
+    return whole;
+  }
   if (needed == 0u) {
     *size = 0u;
     ztypesetSetErrorDetail("this font names the instance with an id its name "

@@ -125,8 +125,8 @@ extern "C" {
 //===----------------------------------------------------------------------===//
 
 #define ZTYPESET_VERSION_MAJOR 0
-#define ZTYPESET_VERSION_MINOR 3
-#define ZTYPESET_VERSION_PATCH 1
+#define ZTYPESET_VERSION_MINOR 4
+#define ZTYPESET_VERSION_PATCH 0
 
 /// Version of the ztypeset binding, packed as (major<<16)|(minor<<8)|patch.
 /// Compare against the ZTYPESET_VERSION_* macros to detect a header/library
@@ -288,8 +288,8 @@ typedef struct ZtypesetAllocator {
 /// charged to whatever was installed BEFORE this call rather than to the
 /// allocator arriving now. Those caches are never freed, so an allocator that
 /// paid for one can never report a balanced heap -- and the host would have
-/// had to know to warm up first to avoid it. See ztypesetWarmup for the two
-/// caches this cannot reach, which need a face and so belong to the host.
+/// had to know to warm up first to avoid it. See ztypesetWarmup for the three
+/// caches this cannot reach, which need a font and so belong to the host.
 ///
 /// EVERY BLOCK IS FREED THROUGH THE ALLOCATOR THAT MADE IT, BY CONSTRUCTION
 /// RATHER THAN BY DISCIPLINE. Every allocator ever installed keeps an entry in
@@ -381,17 +381,18 @@ ZTYPESET_API ZtypesetResult ztypesetSetAllocator(const ZtypesetAllocator*
 /// usually the host's tracking one, and shows up as an unbalanced heap that no
 /// amount of correct ztypeset use will fix. All of them are bounded and small.
 ///
-/// Two such caches are out of its reach, because both are built from a real
-/// face that warm-up has no way to obtain: HarfBuzz's FreeType font-functions
+/// Three such caches are out of its reach, because each is built from a real
+/// font that warm-up has no way to obtain: HarfBuzz's FreeType font-functions
 /// singleton, created by the first shape with `use_freetype_metrics` (about
-/// 200 bytes), and one intern-table entry per DISTINCT language tag ever
-/// passed (tens of bytes each). A host that uses neither allocates neither; a
-/// host that audits and uses either can warm them by shaping one throwaway run
+/// 200 bytes); one intern-table entry per DISTINCT language tag ever passed or
+/// read from a font's names by ztypesetFontNamedInstanceName (tens of bytes
+/// each); and the pen of a font with a VARC table. A host that uses none
+/// allocates none; a host that audits and uses one can warm it by doing so once
 /// before installing its allocator.
 ///
 /// ztypesetSetAllocator calls this before it installs anything, so a host that
 /// audits its heap does not have to know to. Call it directly only to warm the
-/// caches earlier than that -- or to warm the two above that need a face, by
+/// caches earlier than that -- or to warm the three above that need a font, by
 /// shaping a throwaway run. Safe to call more than once, and safe never to
 /// call.
 ZTYPESET_API void ztypesetWarmup(void);
@@ -1135,7 +1136,9 @@ ZTYPESET_API void ztypesetShaperDestroy(ZtypesetShaper* shaper);
 ///
 /// ZTYPESET_RESULT_OUT_OF_MEMORY when any allocation was refused on the way,
 /// since HarfBuzz otherwise shapes on without the tables it had no memory for.
-/// It does not ask for them again: destroy the font after one.
+/// It does not ask for them again, so a font that lost one answers
+/// ZTYPESET_RESULT_OUT_OF_MEMORY from then on, to a shape, a metric, a glyph, an
+/// instance's name and a new face: destroy it.
 ///
 /// `length`, `run_offset`, `run_length` and every cluster value are in
 /// `encoding`'s code units. Cluster values index `text` -- the whole buffer,

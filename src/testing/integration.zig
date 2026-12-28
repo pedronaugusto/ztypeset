@@ -4257,6 +4257,43 @@ test "a variation sequence names its own glyph, the base glyph, or none" {
     try std.testing.expectEqual(plain.glyphIndex(alef), font.glyphIndex(alef));
 }
 
+test "a DMAP entry overrides the cmap, to the end of its own table" {
+    const gpa = std.testing.allocator;
+    const fixture = try Fixture.init();
+    defer fixture.deinit();
+    const plain = try fixture.library.createFont(fonts.latin, 0);
+    defer plain.deinit();
+    try std.testing.expectEqual(0, plain.glyphIndex(0xFFFF));
+
+    // The table comes after the cmap, so an entry held to the cmap's end is
+    // taken for a broken one.
+    const glyph = plain.glyphIndex('H');
+    const bytes = try fonts.withDmap(gpa, fonts.latin, @intCast(glyph));
+    defer gpa.free(bytes);
+    const font = try fixture.library.createFont(bytes, 0);
+    defer font.deinit();
+    try std.testing.expectEqual(glyph, font.glyphIndex(0xFFFF));
+    try std.testing.expectEqual(glyph, font.glyphIndex('H'));
+}
+
+test "the fonts are the bytes the golden results were measured against" {
+    var held: usize = 0;
+    var line_buffer: [128]u8 = undefined;
+    inline for (.{
+        .{ "NotoSans-Regular.ttf", fonts.latin },
+        .{ "NotoNaskhArabic-Regular.ttf", fonts.arabic },
+        .{ "NotoSansHebrew-Regular.ttf", fonts.hebrew },
+        .{ "NotoSansHebrew[wdth,wght].ttf", fonts.variable },
+    }) |font| {
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(font[1], &digest, .{});
+        const line = try std.mem.print(&line_buffer, "{x}  {s}", .{ &digest, font[0] });
+        var lines = std.mem.tokenizeScalar(u8, fonts.sums, '\n');
+        while (lines.next()) |recorded| held += @intFromBool(std.mem.eql(u8, recorded, line));
+    }
+    try std.testing.expectEqual(4, held);
+}
+
 test "golden: the autohinter's coverage comes from GSUB, not the cmap alone" {
     // FreeType gives every glyph a STYLE -- a script, a width, a hinting mode
     // -- and the style is what picks the blue zones the autohinter snaps
@@ -4640,6 +4677,13 @@ test "a range that would split a character is refused in every encoding" {
     const whole16 = try p16.line(0, p16.length());
     whole16.deinit();
 
+    // The shaper is given its range by the caller, and holds it to the same.
+    const face = try fixture.face(fonts.latin);
+    defer face.deinit();
+    const split: ztypeset.ShapingRun = .{ .offset = 3, .length = 1, .script = 0, .level = 0 };
+    try std.testing.expectError(ztypeset.Error.InvalidArgument, fixture.shaper.shapeRun(face, &p8, split, .{}));
+    try std.testing.expectError(ztypeset.Error.InvalidArgument, fixture.shaper.shapeRun(face, &p16, split, .{}));
+
     // UTF-32 has nothing to split: every index is a boundary.
     var utf32_storage: [8]u32 = undefined;
     const utf32 = try toUtf32(&utf32_storage, utf8);
@@ -4732,6 +4776,7 @@ test "a run built by hand cannot reach outside its paragraph" {
     const bad = [_][2]u32{
         .{ 99, 1 }, // starts past the end
         .{ 0, 99 }, // runs past the end
+        .{ 4, 5 }, // no longer than the text, and past its end from there
         .{ 3, 1 }, // starts inside a character
         .{ 0, 3 }, // ends inside a character
     };

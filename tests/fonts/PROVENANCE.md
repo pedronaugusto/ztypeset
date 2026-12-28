@@ -5,8 +5,8 @@ Four Noto files — three static faces and one variable font — each under the
 system fonts, and so the golden shaping results mean something, which they only
 can against exact bytes.
 
-`SHA256SUMS` records the bytes the golden results were measured against, for
-`sha256sum -c` when a font is replaced.
+`SHA256SUMS` records the bytes the golden results were measured against. The
+suite holds the four fonts to it, and `sha256sum -c` holds the licences too.
 
 | File | Source | Why this font |
 |---|---|---|

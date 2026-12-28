@@ -31,6 +31,9 @@ pub const arabic = @embedFile("fonts/NotoNaskhArabic-Regular.ttf");
 pub const hebrew = @embedFile("fonts/NotoSansHebrew-Regular.ttf");
 pub const variable = @embedFile("fonts/NotoSansHebrew[wdth,wght].ttf");
 
+/// The SHA-256 of each file, as `sha256sum` writes them.
+pub const sums = @embedFile("fonts/SHA256SUMS");
+
 //===----------------------------------------------------------------------===//
 // A font with variation sequences, built here
 //===----------------------------------------------------------------------===//
@@ -198,19 +201,7 @@ fn withExtraCmapSubtable(
     // Two records commonly share one subtable -- (0,3) and (3,1) usually do --
     // so a shared one is copied once and pointed at twice.
     //
-    // The records are re-SORTED by platform and encoding, which the format
-    // requires and which is load-bearing here rather than tidiness. FreeType
-    // chooses a face's default charmap by walking the list BACKWARDS and
-    // taking the last one whose encoding is Unicode
-    // (find_unicode_charmap, FreeType's src/base/ftobjs.c) -- and platform
-    // 0 is Apple Unicode, so a (0,5) record appended at the end becomes the
-    // default charmap. Its format-14 char_index answers 0 for everything, so
-    // the font's ordinary lookups all return .notdef while the variation
-    // sequences work perfectly. Sorted, (0,5) sits before (3,1) and the
-    // backwards walk finds the format-4 charmap first, which is why every
-    // real font with variation sequences works. The same sort is what keeps a
-    // (3,0) symbol record below (3,1), so adding one does not change which
-    // map a font opens with.
+    // The records are sorted by platform and encoding, as the format requires.
     const Record = struct {
         platform: u16,
         encoding: u16,
@@ -338,6 +329,52 @@ pub fn withSymbolCmap(
     // Platform 3, encoding 0 is the pair FreeType reads as
     // FT_ENCODING_MS_SYMBOL (tt_get_cmap_info, FreeType's src/sfnt/ttcmap.c).
     return withExtraCmapSubtable(gpa, ttf, 3, 0, sub.items);
+}
+
+/// A copy of `ttf` with a `DMAP` table, a cmap whose entries override the
+/// font's own, that maps U+FFFF alone, to `glyph`. The caller owns the bytes.
+///
+/// The one segment is the last of a format 4 subtable and goes through its
+/// glyph array, which readers bound by the end of the table it is in.
+pub fn withDmap(gpa: std.mem.Allocator, ttf: []const u8, glyph: u16) ![]u8 {
+    var table: std.ArrayList(u8) = .empty;
+    defer table.deinit(gpa);
+    // The header, and one record: Windows, Unicode BMP.
+    for ([_]u16{ 0, 1, 3, 1, 0, 12 }) |value| try put16(&table, gpa, value);
+    // Format, length, language, segCountX2 and the three search parameters.
+    for ([_]u16{ 4, 26, 0, 2, 2, 0, 0 }) |value| try put16(&table, gpa, value);
+    // endCode, a pad, startCode, idDelta, idRangeOffset, glyphIdArray.
+    for ([_]u16{ 0xFFFF, 0, 0xFFFF, 0, 2, glyph }) |value| try put16(&table, gpa, value);
+
+    // One more directory record moves every table by its sixteen bytes, and
+    // the directory is searched by tag, so the record goes in its order.
+    const count = readU16(ttf, 4);
+    const directory = ttf[12..][0 .. 16 * @as(usize, count)];
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, ttf[0..4]);
+    try put16(&out, gpa, count + 1);
+    try out.appendSlice(gpa, ttf[6..12]);
+    var placed = false;
+    var at: usize = 0;
+    while (at < directory.len or !placed) {
+        if (!placed and (at == directory.len or std.mem.order(u8, "DMAP", directory[at..][0..4]) == .lt)) {
+            try out.appendSlice(gpa, "DMAP");
+            try put32(&out, gpa, 0);
+            try put32(&out, gpa, @intCast(std.mem.alignForward(usize, ttf.len + 16, 4)));
+            try put32(&out, gpa, @intCast(table.items.len));
+            placed = true;
+            continue;
+        }
+        try out.appendSlice(gpa, directory[at..][0..8]);
+        try put32(&out, gpa, readU32(directory, at + 8) + 16);
+        try out.appendSlice(gpa, directory[at + 12 ..][0..4]);
+        at += 16;
+    }
+    try out.appendSlice(gpa, ttf[12 + directory.len ..]);
+    while (out.items.len % 4 != 0) try out.append(gpa, 0);
+    try out.appendSlice(gpa, table.items);
+    return out.toOwnedSlice(gpa);
 }
 
 /// Length of the cmap subtable at `off`, whose home is the format's own

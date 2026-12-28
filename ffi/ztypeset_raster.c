@@ -341,13 +341,23 @@ static ZtypesetResult loadGlyph(ZtypesetFace* face, uint32_t glyph_id,
   if (glyph_id >= (uint32_t)face->font->ft->num_glyphs) {
     return ZTYPESET_RESULT_GLYPH_NOT_FOUND;
   }
+  if (!ztypesetFontIsWhole(face->font)) return ZTYPESET_RESULT_OUT_OF_MEMORY;
 
   // The FT_Face is shared with this font's other faces, so the size to load
   // at is whichever one was activated last -- make it ours.
   ztypesetFaceActivate(face);
 
+  const size_t refusals = ztypesetRefusals();
   const FT_Error error = FT_Load_Glyph(face->font->ft, (FT_UInt)glyph_id,
                                        loadFlags(hinting, mode));
+  // Where FreeType names the lack of memory it asks again on the next load. The
+  // autohinter names none: it keeps what it made for the font without the map
+  // it moves marks by, and draws on.
+  if (FT_ERR_NEQ(error, Out_Of_Memory)) {
+    const ZtypesetResult whole =
+        ztypesetFontSettle(face->font, refusals, ZTYPESET_RESULT_OK);
+    if (whole != ZTYPESET_RESULT_OK) return whole;
+  }
   if (error != FT_Err_Ok) return ztypesetFromFtError(error);
 
   // Order is load-bearing, and it is design, then ornament, then map. The
@@ -555,10 +565,11 @@ static bool overBitmapLimit(const ZtypesetLibrary* library, FT_GlyphSlot slot,
   return width * height * channels > (uint64_t)library->max_bitmap;
 }
 
-static ZtypesetResult renderGlyph(ZtypesetFace* face, uint32_t glyph_id,
-                                  ZtypesetRenderMode mode,
-                                  ZtypesetHinting hinting, int32_t offset_x,
-                                  int32_t offset_y, ZtypesetGlyphBitmap* out) {
+ZtypesetResult ztypesetFaceRenderGlyph(ZtypesetFace* face, uint32_t glyph_id,
+                                       ZtypesetRenderMode mode,
+                                       ZtypesetHinting hinting,
+                                       int32_t offset_x, int32_t offset_y,
+                                       ZtypesetGlyphBitmap* out) {
   if (out == NULL) return ZTYPESET_RESULT_INVALID_ARGUMENT;
   memset(out, 0, sizeof(*out));
 
@@ -642,20 +653,6 @@ static ZtypesetResult renderGlyph(ZtypesetFace* face, uint32_t glyph_id,
   out->top = slot->bitmap_top;
   out->x_advance = ztypesetFrom266(slot->advance.x);
   return ZTYPESET_RESULT_OK;
-}
-
-ZtypesetResult ztypesetFaceRenderGlyph(ZtypesetFace* face, uint32_t glyph_id,
-                                       ZtypesetRenderMode mode,
-                                       ZtypesetHinting hinting,
-                                       int32_t offset_x, int32_t offset_y,
-                                       ZtypesetGlyphBitmap* out) {
-  const size_t refusals = ztypesetRefusals();
-  const ZtypesetResult result =
-      renderGlyph(face, glyph_id, mode, hinting, offset_x, offset_y, out);
-  if (refusals == ztypesetRefusals()) return result;
-  // FreeType drops an edge or a hint it had no memory for and carries on.
-  if (out != NULL) memset(out, 0, sizeof(*out));
-  return ZTYPESET_RESULT_OUT_OF_MEMORY;
 }
 
 ZtypesetResult ztypesetFaceGlyphExtents(ZtypesetFace* face, uint32_t glyph_id,

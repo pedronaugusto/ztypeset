@@ -1,0 +1,1422 @@
+// Every defect `bay check-mutations` plants in a copy of the package, and what has to refuse
+// it: the compiler or linker with the end of an error's line, the one test named, or a C program
+// with what it prints. Each is a mistake with a real cost if it ships. An edit's `from` occurs
+// exactly once in its file; the plant fails when it does not, so a stale case is a red and
+// never a pass.
+//
+// The HarfBuzz patch has no case: only one Windows SDK's headers refuse the build without it.
+.{
+    .{
+        .name = "enum: a MIDDLE enumerator renumbered",
+        .by = .compile,
+        .refusal = "type Result.invalid_text is 3 in src/c.zig but ZTYPESET_RESULT_INVALID_TEXT is 99 in ffi/ztypeset.h",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset.h",
+                .from = "  ZTYPESET_RESULT_INVALID_TEXT = 3,",
+                .to = "  ZTYPESET_RESULT_INVALID_TEXT = 99,",
+            },
+        },
+    },
+    .{
+        .name = "enum: the tag narrowed on the Zig side",
+        .by = .compile,
+        .refusal = "type Hinting is 1 bytes in src/c.zig but 4 in ffi/ztypeset.h",
+        .edits = .{
+            .{
+                .file = "src/c.zig",
+                .from = "pub const Hinting = enum(c_int) {",
+                .to = "pub const Hinting = enum(u8) {",
+            },
+        },
+    },
+    .{
+        .name = "struct: two same-sized fields swapped",
+        .by = .compile,
+        .refusal = "type FaceMetrics.descender is at byte 0 in src/c.zig but 4 in ffi/ztypeset.h",
+        .edits = .{
+            .{
+                .file = "src/c.zig",
+                .from =
+                \\    ascender: f32,
+                \\    descender: f32,
+                ,
+                .to =
+                \\    descender: f32,
+                \\    ascender: f32,
+                ,
+            },
+        },
+    },
+    .{
+        .name = "struct: a field added to the header only",
+        .by = .compile,
+        .refusal = "type Extents is 24 bytes in src/c.zig but 28 in ffi/ztypeset.h",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset.h",
+                .from = "typedef struct ZtypesetExtents {",
+                .to =
+                \\typedef struct ZtypesetExtents {
+                \\  float intruder;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "function: a by-value parameter widened",
+        .by = .compile,
+        .refusal = "function ztypesetLibrarySetSdfSpread parameter 1 is 8 bytes in src/c.zig but 4 in ffi/ztypeset.h",
+        .edits = .{
+            .{
+                .file = "src/c.zig",
+                .from = "pub extern fn ztypesetLibrarySetSdfSpread(library: *Library, spread: u32) Result;",
+                .to = "pub extern fn ztypesetLibrarySetSdfSpread(library: *Library, spread: u64) Result;",
+            },
+        },
+    },
+    .{
+        .name = "function: a parameter dropped",
+        .by = .compile,
+        .refusal = "function ztypesetFaceCreate takes 3 parameters in src/c.zig but 4 in ffi/ztypeset.h",
+        .edits = .{
+            .{
+                .file = "src/c.zig",
+                .from =
+                \\pub extern fn ztypesetFaceCreate(
+                \\    font: *Font,
+                \\    width: f32,
+                \\    height: f32,
+                \\    out: **Face,
+                \\) Result;
+                ,
+                .to =
+                \\pub extern fn ztypesetFaceCreate(
+                \\    font: *Font,
+                \\    width: f32,
+                \\    out: **Face,
+                \\) Result;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "function: exported by the header, undeclared in c.zig",
+        .by = .compile,
+        .refusal = "never declares it",
+        .edits = .{
+            .{
+                .file = "src/c.zig",
+                .from = "pub extern fn ztypesetFontStyleName(font: *const Font) [*:0]const u8;",
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "a line reordered over the whole paragraph",
+        .by = .tests,
+        .refusal = "the documented wrap loop covers a paragraph exactly once",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "p.order(offset, offset + len)",
+                .to = "p.order(0, p.length())",
+            },
+        },
+    },
+    .{
+        .name = "script pieces emitted forwards inside an RTL run",
+        .by = .tests,
+        .refusal = "shaping runs split a paragraph into spans a shaper can actually take",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "        if (runDirection(run.level) == .rtl) std.mem.reverse(types.ShapingRun, out.items[from..]);",
+                .to = "        _ = from;",
+            },
+        },
+    },
+    .{
+        .name = "the end of a paragraph left as whatever the algorithm gave",
+        .by = .tests,
+        .refusal = "line breaks are offered between words, never inside one",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "            p.lines[p.lines.len - 1] = .mandatory;",
+                .to = "            p.lines[p.lines.len - 1] = .none;",
+            },
+        },
+    },
+    .{
+        .name = "the grapheme pass run whatever was asked for",
+        .by = .tests,
+        .refusal = "a paragraph runs only the segmentation passes it was asked for",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "        if (p.segmented.graphemes) {",
+                .to = "        if (p.length() != 0) {",
+            },
+        },
+    },
+    .{
+        .name = "the word breaks marked in the line array",
+        .by = .tests,
+        .refusal = "line breaks are offered between words, never inside one",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "p.mark(p.words, span, .allowed)",
+                .to = "p.mark(p.lines, span, .allowed)",
+            },
+        },
+    },
+    .{
+        .name = "a face loads without activating its own FT_Size",
+        .by = .tests,
+        .refusal = "faces of one font share the parse but not the size",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  ztypesetFaceActivate(face);
+                \\
+                \\  const size_t refusals = ztypesetRefusals();
+                \\  const FT_Error error = FT_Load_Glyph(
+                ,
+                .to =
+                \\  const size_t refusals = ztypesetRefusals();
+                \\  const FT_Error error = FT_Load_Glyph(
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a covered prefix that splits a base from its marks",
+        .by = .tests,
+        .refusal = "a covered prefix never splits a base from its marks",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\    case HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK:
+                \\      return true;
+                ,
+                .to =
+                \\    case HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK:
+                \\      return false;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a covered prefix that breaks at a format character",
+        .by = .tests,
+        .refusal = "format characters never break a run",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "  if (cp >= 0xFE00u && cp <= 0xFE0Fu) return true;",
+                .to =
+                \\  (void)unicode;
+                \\  if (cp == 0u) return true;
+                \\  return false;
+                \\  if (cp >= 0xFE00u && cp <= 0xFE0Fu) return true;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a bitmap that does not say which format it is",
+        .by = .tests,
+        .refusal = "a rendered bitmap says which format its bytes are in",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\    case ZTYPESET_RENDER_MODE_SDF:
+                \\      return ZTYPESET_BITMAP_FORMAT_SDF;
+                ,
+                .to =
+                \\    case ZTYPESET_RENDER_MODE_SDF:
+                \\      return ZTYPESET_BITMAP_FORMAT_A8;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a pixel size rounded to whole pixels",
+        .by = .tests,
+        .refusal = "a fractional pixel size is honoured rather than rounded",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from = "  return (int32_t)(pixels * 64.0f + 0.5f);",
+                .to = "  return (int32_t)(pixels + 0.5f) * 64;",
+            },
+        },
+    },
+    .{
+        .name = "a font released without telling the library that owns it",
+        .by = .smoke,
+        .refusal = "leaked",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  library->live_fonts -= 1u;
+                \\  releaseLibrary(library);
+                ,
+                .to = "  (void)library;",
+            },
+        },
+    },
+    .{
+        .name = "a glyph buffer charged to whatever is installed",
+        .by = .tests_mismatch,
+        .refusal = "a face's glyph buffer belongs to its library, not to whatever is installed",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "ztypesetAllocatorOf(face)",
+                .to = "ZTYPESET_ALLOCATOR_ANY",
+            },
+        },
+    },
+    .{
+        .name = "the autohinter's coverage taken from the cmap alone",
+        .by = .compile,
+        .refusal = "ztypeset builds WITH FT_CONFIG_OPTION_USE_HARFBUZZ\"",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_ftoption.h",
+                .from =
+                \\#ifndef FT_CONFIG_OPTION_USE_HARFBUZZ
+                \\#define FT_CONFIG_OPTION_USE_HARFBUZZ
+                \\#endif
+                \\
+                ,
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "the language the autohinter interns, left cold",
+        .by = .smoke,
+        .refusal = "blocks leaked",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from = "  (void)hb_language_get_default();",
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "a FreeType switch the options file says is off",
+        .by = .compile,
+        .refusal = "ztypeset builds without FT_CONFIG_OPTION_GUESSING_EMBEDDED_RFORK\"",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_ftoption.h",
+                .from = "#undef FT_CONFIG_OPTION_GUESSING_EMBEDDED_RFORK",
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "an LCD bitmap's width reported in samples",
+        .by = .tests,
+        .refusal = "an LCD bitmap is three samples per pixel, and says so",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  out->width = (mode == ZTYPESET_RENDER_MODE_LCD)
+                \\                   ? slot->bitmap.width / channels
+                \\                   : slot->bitmap.width;
+                ,
+                .to = "  out->width = slot->bitmap.width;",
+            },
+        },
+    },
+    .{
+        .name = "an LCD_V bitmap's height reported in sub-rows",
+        .by = .tests,
+        .refusal = "an LCD_V bitmap is three sub-rows per pixel row, and says so",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  out->height = (mode == ZTYPESET_RENDER_MODE_LCD_V)
+                \\                    ? slot->bitmap.rows / channels
+                \\                    : slot->bitmap.rows;
+                ,
+                .to = "  out->height = slot->bitmap.rows;",
+            },
+        },
+    },
+    .{
+        .name = "an LCD_V pitch that counts one of its three sub-rows",
+        .by = .tests,
+        .refusal = "an LCD_V bitmap is three sub-rows per pixel row, and says so",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  out->pitch = (int32_t)(
+                \\      slot->bitmap.width *
+                \\      ((mode == ZTYPESET_RENDER_MODE_LCD_V) ? channels : 1u));
+                ,
+                .to = "  out->pitch = (int32_t)slot->bitmap.width;",
+            },
+        },
+    },
+    .{
+        .name = "a subpixel mode rendered as plain greyscale",
+        .by = .tests,
+        .refusal = "an LCD bitmap is three samples per pixel, and says so",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\    case ZTYPESET_RENDER_MODE_LCD:
+                \\      return FT_RENDER_MODE_LCD;
+                ,
+                .to =
+                \\    case ZTYPESET_RENDER_MODE_LCD:
+                \\      return FT_RENDER_MODE_NORMAL;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "three bytes per pixel counted as one",
+        .by = .tests,
+        .refusal = "an LCD bitmap is three samples per pixel, and says so",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\    case ZTYPESET_BITMAP_FORMAT_LCD:
+                \\    case ZTYPESET_BITMAP_FORMAT_LCD_V:
+                \\      return 3u;
+                ,
+                .to =
+                \\    case ZTYPESET_BITMAP_FORMAT_LCD:
+                \\    case ZTYPESET_BITMAP_FORMAT_LCD_V:
+                \\      return 1u;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the generation counter made non-atomic",
+        .by = .compile,
+        // What uint64_t is an alias of is the target's.
+        .refusal = " *') invalid)",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from = "  static _Atomic uint64_t counter = 0u;",
+                .to = "  static uint64_t counter = 0u;",
+            },
+        },
+    },
+    .{
+        .name = "the decoder reading the unit at the end",
+        .by = .internal,
+        .refusal = "decode at index == length returns 1",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from =
+                \\  if (index >= length) {
+                \\    *out = 0xFFFDu;
+                \\    return 1u;
+                \\  }
+                \\
+                \\  switch (encoding) {
+                ,
+                .to = "  switch (encoding) {",
+            },
+        },
+    },
+    .{
+        .name = "the 26.6 domain written as a range test",
+        .by = .internal,
+        .refusal = "a NaN is refused",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from = "  if (!(pixels > 0.0f) || !(pixels <= 16384.0f)) return 0;",
+                .to = "  if (pixels <= 0.0f || pixels > 16384.0f) return 0;",
+            },
+        },
+    },
+    .{
+        .name = "a layout field measuring the wrong type",
+        .by = .tests,
+        .refusal = "the C library agrees with the extern declarations in c.zig",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_abi.c",
+                .from = "  out->matrix_size = (uint32_t)sizeof(ZtypesetMatrix);",
+                .to = "  out->matrix_size = (uint32_t)sizeof(ZtypesetCharmap);",
+            },
+        },
+    },
+    .{
+        .name = "a probed field the library never writes",
+        .by = .tests,
+        .refusal = "every probed field carries the distinct marker the library wrote",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_abi.c",
+                .from = "  out->matrix.yx = 903.25f;",
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "two probed fields of one type expecting one marker",
+        .by = .compile,
+        .refusal = "variation_axis.tag share the marker, so a swap between them would pass",
+        .edits = .{
+            .{
+                .file = "src/testing/layout.zig",
+                .from = "    .{ \"variation.tag\", markerOf(@as(u32, 0x808)) },",
+                .to = "    .{ \"variation.tag\", markerOf(@as(u32, 0x804)) },",
+            },
+        },
+    },
+    .{
+        .name = "a probed field expecting a marker of zero",
+        .by = .compile,
+        .refusal = "which is also what an untouched field holds",
+        .edits = .{
+            .{
+                .file = "src/testing/layout.zig",
+                .from = "    .{ \"matrix.yx\", markerOf(@as(f32, 903.25)) },",
+                .to = "    .{ \"matrix.yx\", markerOf(@as(f32, 0.0)) },",
+            },
+        },
+    },
+    .{
+        .name = "the pen traced before the styles it should follow",
+        .by = .tests,
+        .refusal = "the pen traces the styled glyph, and the matrix maps what it traced",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  const bool synthesised = applySynthetic(face, slot);
+                \\  bool stroked = false;
+                \\  const ZtypesetResult stroke_result = applyStroke(face, slot, &stroked);
+                \\  if (stroke_result != ZTYPESET_RESULT_OK) return stroke_result;
+                ,
+                .to =
+                \\  bool stroked = false;
+                \\  const ZtypesetResult stroke_result = applyStroke(face, slot, &stroked);
+                \\  if (stroke_result != ZTYPESET_RESULT_OK) return stroke_result;
+                \\  const bool synthesised = applySynthetic(face, slot);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the pen traced after the matrix instead of before it",
+        .by = .tests,
+        .refusal = "the pen traces the styled glyph, and the matrix maps what it traced",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  if (stroke_result != ZTYPESET_RESULT_OK) return stroke_result;
+                \\  const bool transformed = applyTransform(face, slot);
+                ,
+                .to =
+                \\  if (stroke_result != ZTYPESET_RESULT_OK) return stroke_result;
+                \\  const bool transformed = false;
+                \\  applyTransform(face, slot);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a pen that reaches the pixels but not the measurements",
+        .by = .tests,
+        .refusal = "a pen of radius R grows the glyph by 2R and moves no advance",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "  if (synthesised || stroked || transformed) refreshInkMetrics(slot);",
+                .to = "  if (synthesised || transformed) refreshInkMetrics(slot);",
+            },
+        },
+    },
+    .{
+        .name = "an export buffer that is never grown after the first glyph",
+        .by = .tests_abort,
+        .refusal = "a pen outlives the glyphs it drew, and grows to the widest of them",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  if (points <= face->stroked_points && contours <= face->stroked_contours) {
+                \\    return ZTYPESET_RESULT_OK;
+                \\  }
+                ,
+                .to =
+                \\  if (face->stroked_points != 0u) {
+                \\    return ZTYPESET_RESULT_OK;
+                \\  }
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the inside and outside borders swapped",
+        .by = .tests,
+        .refusal = "the glyph grown, shrunk, and the band between them",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\    border = face->stroke.style == ZTYPESET_STROKE_STYLE_SHRUNK
+                \\                 ? FT_Outline_GetInsideBorder(&slot->outline)
+                \\                 : FT_Outline_GetOutsideBorder(&slot->outline);
+                ,
+                .to =
+                \\    border = face->stroke.style == ZTYPESET_STROKE_STYLE_SHRUNK
+                \\                 ? FT_Outline_GetOutsideBorder(&slot->outline)
+                \\                 : FT_Outline_GetInsideBorder(&slot->outline);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "every stroke style exporting both of the stroker's contours",
+        .by = .tests,
+        .refusal = "the glyph grown, shrunk, and the band between them",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "  const bool whole = face->stroke.style == ZTYPESET_STROKE_STYLE_BAND;",
+                .to = "  const bool whole = true;",
+            },
+        },
+    },
+    .{
+        .name = "a pen naming a cap this build does not have, accepted",
+        .by = .smoke,
+        .refusal = "does not name should be refused",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\    if (cap < (int)ZTYPESET_LINE_CAP_BUTT ||
+                \\        cap > (int)ZTYPESET_LINE_CAP_SQUARE ||
+                ,
+                .to = "    if (cap < (int)ZTYPESET_LINE_CAP_BUTT ||",
+            },
+        },
+    },
+    .{
+        .name = "a radius too large for the fixed point it is converted to",
+        .by = .tests,
+        .refusal = "a pen that cannot be drawn is refused, and a glyph with no ink is left alone",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "    if (stroke->radius > 0.0f && ztypesetToFixed266(stroke->radius) == 0) {",
+                .to = "    if (0) {",
+            },
+        },
+    },
+    .{
+        .name = "the caller's matrix applied before the font's own styles",
+        .by = .tests,
+        .refusal = "a transform composes after the synthetic styles, not before",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  const bool synthesised = applySynthetic(face, slot);
+                \\  bool stroked = false;
+                \\  const ZtypesetResult stroke_result = applyStroke(face, slot, &stroked);
+                \\  if (stroke_result != ZTYPESET_RESULT_OK) return stroke_result;
+                \\  const bool transformed = applyTransform(face, slot);
+                ,
+                .to =
+                \\  const bool transformed = applyTransform(face, slot);
+                \\  const bool synthesised = applySynthetic(face, slot);
+                \\  bool stroked = false;
+                \\  const ZtypesetResult stroke_result = applyStroke(face, slot, &stroked);
+                \\  if (stroke_result != ZTYPESET_RESULT_OK) return stroke_result;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the two off-diagonal terms of the matrix swapped",
+        .by = .tests,
+        .refusal = "a transform maps the ink and leaves every advance in text space",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  matrix.xy = toFixed16(face->transform.xy);
+                \\  matrix.yx = toFixed16(face->transform.yx);
+                ,
+                .to =
+                \\  matrix.xy = toFixed16(face->transform.yx);
+                \\  matrix.yx = toFixed16(face->transform.xy);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the advance transformed too, the way FT_Set_Transform does",
+        .by = .tests,
+        .refusal = "a transform maps the ink and leaves every advance in text space",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  FT_Outline_Transform(&slot->outline, &matrix);
+                \\  return true;
+                ,
+                .to =
+                \\  FT_Outline_Transform(&slot->outline, &matrix);
+                \\  FT_Vector_Transform(&slot->advance, &matrix);
+                \\  slot->metrics.horiAdvance = slot->advance.x;
+                \\  return true;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a face whose matrix starts at the memset's zero",
+        .by = .tests,
+        .refusal = "a face is created with the identity, and null clears back to it",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  face->transform.xx = 1.0f;
+                \\  face->transform.yy = 1.0f;
+                ,
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "a matrix that is not made of numbers, taken at face value",
+        .by = .tests,
+        .refusal = "a transform that is not made of numbers is refused",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\    if (!isFiniteStrength(matrix->xx) || !isFiniteStrength(matrix->xy) ||
+                \\        !isFiniteStrength(matrix->yx) || !isFiniteStrength(matrix->yy)) {
+                \\      return ZTYPESET_RESULT_INVALID_ARGUMENT;
+                \\    }
+                ,
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "every map reported as the first one",
+        .by = .tests,
+        .refusal = "a symbol charmap reaches glyphs no Unicode character maps to",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "  const FT_CharMap map = font->ft->charmaps[index];",
+                .to = "  const FT_CharMap map = font->ft->charmaps[0];",
+            },
+        },
+    },
+    .{
+        .name = "whichever map is selected reported as the first",
+        .by = .tests,
+        .refusal = "a symbol charmap reaches glyphs no Unicode character maps to",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  const FT_Int index = FT_Get_Charmap_Index(font->ft->charmap);
+                \\  return index < 0 ? ZTYPESET_CHARMAP_INDEX_NONE : (uint32_t)index;
+                ,
+                .to = "  return 0u;",
+            },
+        },
+    },
+    .{
+        .name = "an encoding this font has no map for, accepted",
+        .by = .tests,
+        .refusal = "a font lists its character maps and says which one is selected",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  const FT_Error error =
+                \\      FT_Select_Charmap(font->ft, (FT_Encoding)encoding);
+                \\  return ztypesetFromFtError(error);
+                ,
+                .to =
+                \\  (void)FT_Select_Charmap(font->ft, (FT_Encoding)encoding);
+                \\  return ZTYPESET_RESULT_OK;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a charmap index past the end quietly clamped",
+        .by = .tests,
+        .refusal = "a font lists its character maps and says which one is selected",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  if (font == NULL || index >= (uint32_t)font->ft->num_charmaps) {
+                \\    return ZTYPESET_RESULT_INVALID_ARGUMENT;
+                \\  }
+                \\  const FT_CharMap map = font->ft->charmaps[index];
+                ,
+                .to =
+                \\  if (font == NULL) return ZTYPESET_RESULT_INVALID_ARGUMENT;
+                \\  if (index >= (uint32_t)font->ft->num_charmaps) {
+                \\    index = (uint32_t)font->ft->num_charmaps - 1u;
+                \\  }
+                \\  const FT_CharMap map = font->ft->charmaps[index];
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a style applied to the ink and not to the shaping",
+        .by = .tests,
+        .refusal = "synthetic bold widens a shaped run's advances, both metric sources",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  face->generation = ztypesetNextGeneration();
+                \\  ztypesetFaceApplySynthetic(face);
+                \\  return ZTYPESET_RESULT_OK;
+                \\}
+                \\
+                \\ZtypesetResult ztypesetFaceSetSyntheticOblique(ZtypesetFace* face,
+                \\                                               float slant) {
+                ,
+                .to =
+                \\  face->generation = ztypesetNextGeneration();
+                \\  return ZTYPESET_RESULT_OK;
+                \\}
+                \\
+                \\ZtypesetResult ztypesetFaceSetSyntheticOblique(ZtypesetFace* face,
+                \\                                               float slant) {
+                ,
+            },
+        },
+    },
+    .{
+        .name = "emboldening asked for in place, so the advance never moves",
+        .by = .tests,
+        .refusal = "synthetic bold widens a shaped run's advances, both metric sources",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  hb_font_set_synthetic_bold(face->hb_font, face->synthetic_bold,
+                \\                             face->synthetic_bold, false);
+                ,
+                .to =
+                \\  hb_font_set_synthetic_bold(face->hb_font, face->synthetic_bold,
+                \\                             face->synthetic_bold, true);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the lazily built font never told what style it was born into",
+        .by = .tests,
+        .refusal = "a style set before the FreeType metrics font exists still reaches it",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from =
+                \\  face->hb_ft_font = font;
+                \\  // The style may have been set long before this font existed.
+                \\  ztypesetFaceApplySynthetic(face);
+                ,
+                .to = "  face->hb_ft_font = font;",
+            },
+        },
+    },
+    .{
+        .name = "a restyled face that still passes for the one a run was shaped against",
+        .by = .tests,
+        .refusal = "setting a synthetic style ages a run shaped before it",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  face->synthetic_bold = strength;
+                \\  // Shaped advances move with this now, so a run measured against this face
+                \\  // before the change is as stale as one measured before a resize.
+                \\  face->generation = ztypesetNextGeneration();
+                ,
+                .to = "  face->synthetic_bold = strength;",
+            },
+        },
+    },
+    .{
+        .name = "a strength quantised back to the one weight upstream ships",
+        .by = .tests,
+        .refusal = "synthetic bold is a strength the caller chooses, not a switch",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "  const double scaled = (double)ppem * 64.0 * (double)strength;",
+                .to =
+                \\  const double reference = strength == 0.0f ? 0.0 : (strength > 0.0f ? 0.041656494 : -0.041656494);
+                \\  const double scaled = (double)ppem * 64.0 * reference;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a strength that is not a number, taken at face value",
+        .by = .tests,
+        .refusal = "a synthetic strength that is not a number is refused",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "  if (face == NULL || !isFiniteStrength(strength)) {",
+                .to = "  if (face == NULL) {",
+            },
+        },
+    },
+    .{
+        .name = "HarfBuzz handed UTF-16 as UTF-8",
+        .by = .tests,
+        .refusal = "one text, three encodings: the same answer in different units",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from =
+                \\      hb_buffer_add_utf16(buffer, (const uint16_t*)text, (int)length,
+                \\                          (unsigned int)run_offset, (int)run_length);
+                ,
+                .to =
+                \\      hb_buffer_add_utf8(buffer, (const char*)text, (int)length,
+                \\                         (unsigned int)run_offset, (int)run_length);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a UTF-16 surrogate pair treated as two characters",
+        .by = .tests,
+        .refusal = "a range that would split a character is refused in every encoding",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from = "      return unit >= 0xDC00u && unit <= 0xDFFFu;",
+                .to = "      return unit >= 0xDC00u && unit <= 0xDC7Fu;",
+            },
+        },
+    },
+    .{
+        .name = "a run shaped without the text around it",
+        .by = .tests,
+        .refusal = "shaping a run with context matches shaping the whole text",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from =
+                \\      hb_buffer_add_utf8(buffer, (const char*)text, (int)length,
+                \\                         (unsigned int)run_offset, (int)run_length);
+                ,
+                .to =
+                \\      hb_buffer_add_utf8(buffer, (const char*)text + run_offset,
+                \\                         (int)run_length, 0u, (int)run_length);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the optional glyph flags never asked for",
+        .by = .tests,
+        .refusal = "golden: shaping reports where a line may be broken, and where it may be elongated",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from =
+                \\  hb_buffer_set_flags(buffer,
+                \\                      (hb_buffer_flags_t)(
+                \\                          HB_BUFFER_FLAG_PRODUCE_UNSAFE_TO_CONCAT |
+                \\                          HB_BUFFER_FLAG_PRODUCE_SAFE_TO_INSERT_TATWEEL));
+                ,
+                .to = "  (void)0;",
+            },
+        },
+    },
+    .{
+        .name = "extents taken from a face the run was not shaped against",
+        .by = .tests,
+        .refusal = "extents refuse a face the run was not shaped against",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from = "  if (face->generation != shaper->face_generation) {",
+                .to = "  if (false) {",
+            },
+        },
+    },
+    .{
+        .name = "a rejected shape leaves the previous run queryable",
+        .by = .tests,
+        .refusal = "a rejected shape does not leave the previous run queryable",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from =
+                \\  shaper->shaped = false;
+                \\  shaper->glyphs.count = 0u;
+                ,
+                .to =
+                \\  // shaper->shaped = false;
+                \\  // shaper->glyphs.count = 0u;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a paragraph run shaped left to right whatever its level",
+        .by = .tests,
+        .refusal = "a paragraph run is shaped from the paragraph's own text",
+        .edits = .{
+            .{
+                .file = "src/shaper.zig",
+                .from = "if (run.level % 2 == 0) .ltr else .rtl",
+                .to = "if (run.level < 128) .ltr else .rtl",
+            },
+        },
+    },
+    .{
+        .name = "a run's direction and the caller's, both accepted",
+        .by = .tests,
+        .refusal = "a paragraph run refuses a direction or script the caller also set",
+        .edits = .{
+            .{
+                .file = "src/shaper.zig",
+                .from = "params.direction != .auto or params.script != 0",
+                .to = "params.direction != .auto and params.script != 0",
+            },
+        },
+    },
+    .{
+        .name = "a hand-built run trusted about its own bounds",
+        .by = .tests,
+        .refusal = "a run built by hand cannot reach outside its paragraph",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from = "  if (run_length > length - offset) return false;",
+                .to = "  if (run_length > length) return false;",
+            },
+        },
+    },
+    .{
+        .name = "a declined reallocate reported as out of memory",
+        .by = .tests,
+        .refusal = "a rendered bitmap survives anything but the next render on its own face",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from = "  void* fresh = ztypesetAllocFrom(owner, new_size, backing);",
+                .to =
+                \\  if (allocator->reallocate != NULL) return NULL;
+                \\  void* fresh = ztypesetAllocFrom(owner, new_size, backing);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a block freed through whatever is installed now",
+        .by = .smoke,
+        .refusal = "never returned to the creating allocator",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from =
+                \\  const ZtypesetAllocator* allocator = g_registry[header->allocator];
+                \\  const size_t total = header->total_size;
+                ,
+                .to =
+                \\  const ZtypesetAllocator* allocator = g_registry[g_installed];
+                \\  const size_t total = header->total_size;
+                ,
+            },
+        },
+    },
+    .{
+        .name = "a library-owned block released by the wrong allocator",
+        .by = .smoke_aborts,
+        .refusal = "released through the wrong allocator",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  if (font->ft != NULL) FT_Done_Face(font->ft);
+                \\  ztypesetFreeFrom(library->allocator, font);
+                ,
+                .to =
+                \\  if (font->ft != NULL) FT_Done_Face(font->ft);
+                \\  ztypesetFreeFrom(ZTYPESET_ALLOCATOR_DEFAULT, font);
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the process-lifetime caches left unwarmed",
+        .by = .smoke,
+        .refusal = "blocks leaked",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_core.c",
+                .from = "  ztypesetWarmup();",
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "an allocator slot per install rather than per allocator",
+        .by = .tests,
+        .refusal = "installing the same allocator twice reuses its slot",
+        .edits = .{
+            .{
+                .file = "src/memory.zig",
+                .from =
+                \\    for (slots.items) |slot| {
+                \\        if (slot.ptr == gpa.ptr and slot.vtable == gpa.vtable) return slot;
+                \\    }
+                ,
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "the environment allowed to reach HarfBuzz",
+        .by = .tests,
+        .refusal = "golden: Latin applies standard ligatures, and turning them off undoes it",
+        .without = "-DHB_NO_GETENV",
+    },
+    .{
+        .name = "a metric tag nobody vetted, forwarded to HarfBuzz",
+        .by = .smoke,
+        .refusal = "should be refused, not forwarded",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\#undef ZTYPESET_METRIC_CASE
+                \\    return true;
+                \\  default:
+                \\    return false;
+                \\  }
+                ,
+                .to =
+                \\#undef ZTYPESET_METRIC_CASE
+                \\    return true;
+                \\  default:
+                \\    return true;
+                \\  }
+                ,
+            },
+        },
+    },
+    .{
+        .name = "named instance coordinates that are not the font's",
+        .by = .tests,
+        .refusal = "named instances are the points in the axis space the designers chose",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "    values[i] = fixedToDesign(style->coords[i]);",
+                .to = "    values[i] = 0.0f;",
+            },
+        },
+    },
+    .{
+        .name = "an instance name reported one byte longer than it is",
+        .by = .tests,
+        .refusal = "named instances are the points in the axis space the designers chose",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "  *size = (size_t)room;",
+                .to = "  *size = (size_t)room + 1u;",
+            },
+        },
+    },
+    .{
+        .name = "a variation selector ignored, the base answered",
+        .by = .tests,
+        .refusal = "a variation sequence names its own glyph, the base glyph, or none",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from =
+                \\  return (uint32_t)FT_Face_GetCharVariantIndex(
+                \\      font->ft, (FT_ULong)codepoint, (FT_ULong)variation_selector);
+                ,
+                .to = "  return (uint32_t)FT_Get_Char_Index(font->ft, (FT_ULong)codepoint);",
+            },
+        },
+    },
+    .{
+        .name = "an installed header no compiled code stands behind",
+        .by = .compile,
+        .refusal = "undefined symbol: hb_gpu_draw_create_or_fail",
+        .installs = "hb-gpu.h",
+    },
+    .{
+        .name = "a declared entry point with no implementation",
+        .by = .compile,
+        .refusal = "undefined symbol: FT_Get_FSType_Flags",
+        .without = "src/base/ftfstype.c",
+    },
+    .{
+        .name = "a UTF-16 pair's second unit given its own character's start",
+        .by = .tests,
+        .refusal = "a surrogate pair is one character, and half of one is refused",
+        .edits = .{
+            .{
+                .file = "src/source.zig",
+                .from = "starts[unit - 1] = offset32(at);",
+                .to = "starts[unit - 1] = starts[unit - 2];",
+            },
+        },
+    },
+    .{
+        .name = "a byte mapped to the pair's second unit before it",
+        .by = .tests,
+        .refusal = "a surrogate pair is one character, and half of one is refused",
+        .edits = .{
+            .{
+                .file = "src/source.zig",
+                .from = "return std.sort.upperBound(u32, s.starts, byte, order) - 1;",
+                .to = "return std.sort.lowerBound(u32, s.starts, byte, order);",
+            },
+        },
+    },
+    .{
+        .name = "UTF-32 offsets taken for bytes",
+        .by = .tests_abort,
+        .refusal = "one text, three encodings: the same answer in different units",
+        .edits = .{
+            .{
+                .file = "src/source.zig",
+                .from = "        if (s.units == .utf8) return byte;",
+                .to = "        if (s.units != .utf16) return byte;",
+            },
+        },
+    },
+    .{
+        .name = "a UTF-16 unit's level read at its own index",
+        .by = .tests,
+        .refusal = "one text, three encodings: the same answer in different units",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "p.byte_levels[p.source.characterStart(unit)]",
+                .to = "p.byte_levels[unit]",
+            },
+        },
+    },
+    .{
+        .name = "a run's bytes reported as code units",
+        .by = .tests_abort,
+        .refusal = "one text, three encodings: the same answer in different units",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "const run_start = p.source.unitAt(run.span.start.raw());",
+                .to = "const run_start = run.span.start.raw();",
+            },
+        },
+    },
+    .{
+        .name = "a script run's bytes reported as code units",
+        .by = .tests_abort,
+        .refusal = "one text, three encodings: the same answer in different units",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from = "const start = p.source.unitAt(item.start);",
+                .to = "const start = item.start;",
+            },
+        },
+    },
+    .{
+        .name = "the bitmap limit never reached",
+        .by = .tests,
+        .refusal = "a glyph over the library's bitmap limit is refused before it is drawn",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "  return width * height * channels > (uint64_t)library->max_bitmap;",
+                .to = "  return width * height * channels == 0u;",
+            },
+        },
+    },
+    .{
+        .name = "the bitmap limit blind to a distance field's spread",
+        .by = .tests,
+        .refusal = "a glyph over the library's bitmap limit is refused before it is drawn",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from =
+                \\  if (mode == ZTYPESET_RENDER_MODE_SDF) {
+                \\    width +=
+                ,
+                .to =
+                \\  if (mode == ZTYPESET_RENDER_MODE_SDF && library->sdf_spread == 0) {
+                \\    width +=
+                ,
+            },
+        },
+    },
+    .{
+        .name = "the bitmap limit counting a subpixel's samples as one",
+        .by = .tests,
+        .refusal = "a glyph over the library's bitmap limit is refused before it is drawn",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "width * height * channels > (uint64_t)",
+                .to = "width * height * (channels != 0u) > (uint64_t)",
+            },
+        },
+    },
+    .{
+        .name = "a glyph drawn without a hint reported as success",
+        .by = .tests,
+        .refusal = "a glyph is never drawn without a hint there was no memory for",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_raster.c",
+                .from = "if (FT_ERR_NEQ(error, Out_Of_Memory)) {",
+                .to = "if (error != FT_Err_Ok && FT_ERR_NEQ(error, Out_Of_Memory)) {",
+            },
+        },
+    },
+    .{
+        .name = "a font read without memory reported as bad or whole",
+        .by = .tests,
+        .refusal = "loading, shaping and drawing survive every allocation failure",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "  if (refusals == ztypesetRefusals()) return result;\n  // Both",
+                .to = "  if (refusals <= ztypesetRefusals()) return result;\n  // Both",
+            },
+        },
+    },
+    .{
+        .name = "a run shaped without memory reported as success",
+        .by = .tests,
+        .refusal = "loading, shaping and drawing survive every allocation failure",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "if (refusals == ztypesetRefusals()) return result;\n  // Const is what the caller",
+                .to = "if (refusals <= ztypesetRefusals()) return result;\n  // Const is what the caller",
+            },
+        },
+    },
+    .{
+        .name = "a library opened without the modules it had no memory for",
+        .by = .tests,
+        .refusal = "loading, shaping and drawing survive every allocation failure",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "if (refusals != ztypesetRefusals()) {\n    FT_Done_Library",
+                .to = "if (refusals > ztypesetRefusals()) {\n    FT_Done_Library",
+            },
+        },
+    },
+    .{
+        .name = "a font used after HarfBuzz lost one of its tables",
+        .by = .tests,
+        .refusal = "a font that lost a table to a refused allocation answers no more",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_face.c",
+                .from = "if (!font->incomplete) return true;",
+                .to = "if (font != NULL) return true;",
+            },
+        },
+    },
+    .{
+        .name = "a font asking FreeType for metrics kept without its variations",
+        .by = .tests,
+        .refusal = "loading, shaping and drawing survive every allocation failure",
+        .edits = .{
+            .{
+                .file = "ffi/ztypeset_shape.c",
+                .from = "if (refusals != ztypesetRefusals()) {\n    face->hb_ft_font = NULL;",
+                .to = "if (refusals > ztypesetRefusals()) {\n    face->hb_ft_font = NULL;",
+            },
+        },
+    },
+    .{
+        .name = "a paragraph half made when memory runs out, left behind",
+        .by = .tests,
+        .refusal = "a paragraph and its lines survive every allocation failure",
+        .edits = .{
+            .{
+                .file = "src/paragraph.zig",
+                .from =
+                \\        errdefer p.deinit();
+                \\
+                ,
+                .to = "",
+            },
+        },
+    },
+    .{
+        .name = "a dropped patch: the missing reverse character map",
+        .by = .tests_crash,
+        .refusal = "a glyph is never drawn without a hint there was no memory for",
+        .without = "patches/freetype/0001-Handle-a-missing-reverse-character-map.patch",
+    },
+    .{
+        .name = "a dropped patch: fthash's allocation failures",
+        .by = .tests_crash,
+        .refusal = "loading, shaping and drawing survive every allocation failure",
+        .without = "patches/freetype/0002-src-base-fthash.c-Handle-allocation-failures.patch",
+    },
+    .{
+        .name = "a dropped patch: the limit of the table a subtable is in",
+        .by = .tests,
+        .refusal = "a DMAP entry overrides the cmap, to the end of its own table",
+        .without = "patches/freetype/0003-Use-the-containing-table-s-limit-for-format-4-bounds.patch",
+    },
+    .{
+        .name = "a dropped patch: the distance field's shape freed",
+        .by = .tests,
+        .refusal = "loading, shaping and drawing survive every allocation failure",
+        .without = "patches/freetype/0004-sdf-Free-the-shape-when-rendering-fails.patch",
+    },
+}

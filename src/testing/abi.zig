@@ -106,7 +106,7 @@ fn fail(comptime msg: []const u8) void {
     @compileError("ztypeset ABI drift: " ++ msg);
 }
 
-fn theirDecl(comptime name: []const u8, comptime because: []const u8) type {
+fn TheirDecl(comptime name: []const u8, comptime because: []const u8) type {
     if (!@hasDecl(h, name)) {
         fail("`" ++ because ++ "` in src/c.zig expects `" ++ name ++
             "` in ffi/ztypeset.h, which does not declare it");
@@ -218,7 +218,7 @@ fn checkEnumValues(
 ) void {
     inline for (reflect.enumFields(Ours)) |f| {
         const cname = fieldCName(ours_name, f.name);
-        _ = theirDecl(cname, what ++ "." ++ f.name);
+        _ = TheirDecl(cname, what ++ "." ++ f.name);
         if (@as(i128, @field(h, cname)) != @as(i128, f.value)) {
             fail(what ++ "." ++ f.name ++ " is " ++
                 std.fmt.comptimePrint("{d}", .{f.value}) ++ " in src/c.zig but " ++ cname ++
@@ -250,14 +250,14 @@ fn checkType(comptime n: *Counts, comptime name: []const u8) void {
         .@"opaque" => {
             // Nothing to compare but existence: an opaque handle
             // has no layout on either side, which is the point.
-            const Theirs = theirDecl(cname, what);
+            const Theirs = TheirDecl(cname, what);
             if (Theirs != type) fail(cname ++ " is not a type in ffi/ztypeset.h");
             if (@typeInfo(@field(h, cname)) != .@"opaque") {
                 fail(what ++ " is opaque in src/c.zig but not in ffi/ztypeset.h");
             }
         },
         .@"struct" => |s| {
-            _ = theirDecl(cname, what);
+            _ = TheirDecl(cname, what);
             const Theirs = @field(h, cname);
             switch (s.layout) {
                 .@"extern" => {
@@ -272,13 +272,13 @@ fn checkType(comptime n: *Counts, comptime name: []const u8) void {
             }
         },
         .@"enum" => |e| {
-            _ = theirDecl(cname, what);
+            _ = TheirDecl(cname, what);
             sameSizeAndAlign(what, Ours, @field(h, cname));
             checkEnumValues(what, Ours, name);
             n.enumerators += e.field_names.len;
         },
         .int, .float, .bool => {
-            _ = theirDecl(cname, what);
+            _ = TheirDecl(cname, what);
             const Theirs = @field(h, cname);
             sameSizeAndAlign(what, Ours, Theirs);
             const oi = @typeInfo(Ours);
@@ -291,7 +291,7 @@ fn checkType(comptime n: *Counts, comptime name: []const u8) void {
         .pointer => {
             // A callback typedef. translate-c makes every C
             // function pointer optional; unwrap before comparing.
-            _ = theirDecl(cname, what);
+            _ = TheirDecl(cname, what);
             const Theirs = @field(h, cname);
             sameSizeAndAlign(what, Ours, Theirs);
             const OursFn = @typeInfo(Ours).pointer.child;
@@ -308,7 +308,7 @@ fn checkType(comptime n: *Counts, comptime name: []const u8) void {
 /// One constant, whose value is `ours` in `c.zig`.
 fn checkConstant(comptime T: type, comptime name: []const u8, comptime ours: T) void {
     const cname = constCName(name);
-    _ = theirDecl(cname, "constant " ++ name);
+    _ = TheirDecl(cname, "constant " ++ name);
     const theirs: T = @field(h, cname);
     if (ours != theirs) {
         fail("constant " ++ name ++ " is " ++ std.fmt.comptimePrint("{d}", .{ours}) ++
@@ -342,7 +342,7 @@ fn sweepOurs() Counts {
                     continue;
                 }
                 const what = "function " ++ d.name;
-                _ = theirDecl(d.name, what);
+                _ = TheirDecl(d.name, what);
                 checkFnType(what, Decl, @TypeOf(@field(h, d.name)));
                 n.functions += 1;
                 continue;

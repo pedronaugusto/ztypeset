@@ -26,8 +26,8 @@ pub const lastErrorDetail = error_mod.lastDetail;
 /// so a tracking allocator installed afterwards sees a balanced heap.
 ///
 /// `setAllocator` calls this before it installs anything, so a host never has
-/// to know to. Two caches are out of its reach because both need a real face:
-/// shape one throwaway run before installing if you audit and use either. See
+/// to know to. Three caches are out of its reach because each needs a real
+/// font: use each once before installing if you audit. See
 /// `ztypesetWarmup` in `ffi/ztypeset.h` for what they are.
 pub fn warmup() void {
     c.ztypesetWarmup();

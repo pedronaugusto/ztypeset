@@ -164,7 +164,7 @@ pub fn setAllocator(gpa: std.mem.Allocator) err.Error!void {
 /// Safe once every handle allocated through the Zig allocator has been
 /// destroyed -- a precondition a host can meet, because the upstreams' caches
 /// that are never freed were charged to whatever was installed BEFORE
-/// `setAllocator`. The two that need a face are the exception; see `warmup`.
+/// `setAllocator`. The three that need a font are the exception; see `warmup`.
 pub fn resetAllocator() void {
     _ = c.ztypesetSetAllocator(null);
 }

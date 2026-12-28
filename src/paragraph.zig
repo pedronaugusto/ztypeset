@@ -355,7 +355,7 @@ pub const Line = struct {
     }
 };
 
-const Runs = struct {
+pub const Runs = struct {
     visual: []const types.VisualRun = &.{},
     shaping: []const types.ShapingRun = &.{},
 

@@ -269,13 +269,12 @@ const Libraries = struct {
     /// `sanitize` is `.off` in what ships: Zig's C sanitizer calls into a
     /// runtime linked only into a compilation that is itself sanitized.
     fn create(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, sanitize: std.zig.SanitizeC) Libraries {
-        const upstreams: Upstreams = .of(b);
-        const c: Configuration = .{ .b = b, .target = target, .optimize = optimize, .sanitize = sanitize, .upstreams = upstreams };
+        const c: Configuration = .{ .b = b, .target = target, .optimize = optimize, .sanitize = sanitize, .own = b.path(""), .upstreams = .of(b) };
         const freetype = c.freetype();
         const harfbuzz = c.harfbuzz(freetype);
         const lib = c.library("ztypeset");
         c.addBoundary(lib.root_module, &.{ freetype, harfbuzz });
-        lib.installHeader(b.path("ffi/ztypeset.h"), "ztypeset.h");
+        lib.installHeader(c.own.path(b, "ffi/ztypeset.h"), "ztypeset.h");
         return .{ .ztypeset = lib, .freetype = freetype, .harfbuzz = harfbuzz };
     }
 
@@ -302,7 +301,12 @@ const Configuration = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     sanitize: std.zig.SanitizeC,
+    /// The package's own sources.
+    own: LazyPath,
     upstreams: Upstreams,
+    freetype_files: []const []const u8 = &freetype_sources,
+    harfbuzz_macros: []const []const u8 = &harfbuzz_defines,
+    harfbuzz_headers: []const []const u8 = &harfbuzz_public_headers,
 
     fn library(c: Configuration, name: []const u8) *Compile {
         return c.b.addLibrary(.{
@@ -317,8 +321,8 @@ const Configuration = struct {
         const lib = c.library("freetype");
         const include = c.upstreams.freetype.path(b, "include");
         lib.root_module.addIncludePath(include);
-        lib.root_module.addIncludePath(b.path("ffi"));
-        lib.root_module.addCSourceFiles(.{ .root = c.upstreams.freetype, .files = &freetype_sources, .flags = &(c_base ++ freetype_defines) });
+        lib.root_module.addIncludePath(c.own.path(b, "ffi"));
+        lib.root_module.addCSourceFiles(.{ .root = c.upstreams.freetype, .files = c.freetype_files, .flags = &(c_base ++ freetype_defines) });
         // Header by header: include/freetype holds internal/ too, which
         // upstream does not install.
         lib.installHeader(include.path(b, "ft2build.h"), "ft2build.h");
@@ -337,16 +341,16 @@ const Configuration = struct {
         if (!msvc) lib.root_module.link_libcpp = true;
         lib.root_module.addIncludePath(c.upstreams.harfbuzz);
         lib.root_module.addIncludePath(c.upstreams.freetype.path(b, "include"));
-        lib.root_module.addIncludePath(b.path("ffi"));
+        lib.root_module.addIncludePath(c.own.path(b, "ffi"));
         lib.root_module.addCSourceFiles(.{
             .root = c.upstreams.harfbuzz,
             .files = &harfbuzz_sources,
-            .flags = if (msvc) &(cxx_msvc ++ freetype_defines ++ harfbuzz_defines) else &(cxx_other ++ freetype_defines ++ harfbuzz_defines),
+            .flags = std.mem.concat(b.allocator, []const u8, &.{ if (msvc) &cxx_msvc else &cxx_other, &freetype_defines, c.harfbuzz_macros }) catch @panic("OOM"),
         });
         lib.root_module.linkLibrary(freetype_lib);
         // At the include root, where the `#include <hb.h>` HarfBuzz documents
         // resolves without pkg-config.
-        for (harfbuzz_public_headers) |header| lib.installHeader(c.upstreams.harfbuzz.path(b, header), header);
+        for (c.harfbuzz_headers) |header| lib.installHeader(c.upstreams.harfbuzz.path(b, header), header);
         return lib;
     }
 
@@ -354,10 +358,10 @@ const Configuration = struct {
     fn addBoundary(c: Configuration, module: *std.Build.Module, upstream_libs: []const *Compile) void {
         const b = c.b;
         if (c.target.result.abi != .msvc) module.link_libcpp = true;
-        module.addIncludePath(b.path("ffi"));
+        module.addIncludePath(c.own.path(b, "ffi"));
         module.addIncludePath(c.upstreams.freetype.path(b, "include"));
         module.addIncludePath(c.upstreams.harfbuzz);
-        module.addCSourceFiles(.{ .root = b.path(""), .files = &ztypeset_sources, .flags = &(c_base ++ freetype_defines ++ warnings) });
+        module.addCSourceFiles(.{ .root = c.own, .files = &ztypeset_sources, .flags = &(c_base ++ freetype_defines ++ warnings) });
         for (upstream_libs) |lib| module.linkLibrary(lib);
     }
 };
@@ -393,8 +397,16 @@ pub fn dev(b: *std.Build, tools: type) void {
     suite.add(.full);
     suite.add(.off);
     suite.addExamples();
+    const mutations: Mutations = .{
+        .suite = suite,
+        .step = b.step("check-mutations", "Plant each defect in ci/mutations.zon and require its refusal"),
+        .tool_target = preflight.toolTarget(b),
+        .only = b.option([]const u8, "mutation", "Plant only the defects whose name holds this") orelse "",
+    };
+    mutations.add();
 
     for (checks) |c| withAegis(p, preflight.addCheck(b, p, c.name, c.source));
+    preflight.addConsumerCheck(b, p, .{ .package = "ztypeset", .program = p.path("ci/consumer.zig") });
     preflight.addCi(b, p, .{
         .tests = suite.test_step,
         .hardened = .{ .fuzz_step = "test-ubsan", .tsan_step = "test-ubsan" },
@@ -405,7 +417,6 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = optimize,
         },
     });
-    preflight.addConsumerCheck(b, p, .{ .package = "ztypeset", .program = p.path("ci/consumer.zig") });
 }
 
 const Suite = struct {
@@ -445,8 +456,8 @@ const Suite = struct {
                 .imports = &.{
                     .{ .name = "fonts", .module = s.fonts },
                     .{ .name = "shakedown", .module = s.shakedown },
-                    .{ .name = "ztypeset_h", .module = s.translated(libraries, "ffi/ztypeset.h") },
-                    .{ .name = "upstream_h", .module = s.translated(libraries, "tests/upstream.h") },
+                    .{ .name = "ztypeset_h", .module = s.translated(&libraries.all(), s.p.path("ffi/ztypeset.h")) },
+                    .{ .name = "upstream_h", .module = s.translated(&libraries.all(), s.everyHeader(&harfbuzz_public_headers)) },
                 },
             }),
         });
@@ -471,6 +482,11 @@ const Suite = struct {
         sweep.root_module.addCSourceFile(.{ .file = s.p.path("tests/null_sweep.c"), .flags = &(c_base ++ warnings) });
         s.runC(sweep).addFileArg(s.p.path(font));
 
+        const consumer = s.program(libraries, sanitize, "consumer", suffix);
+        consumer.root_module.addCSourceFile(.{ .file = s.p.path("tests/c_consumer.c"), .flags = &(c_base ++ warnings) });
+        for ([_]*Compile{ libraries.freetype, libraries.harfbuzz }) |lib| consumer.root_module.linkLibrary(lib);
+        _ = s.runC(consumer);
+
         // The helpers ztypeset.h does not declare, reached by compiling the
         // boundary's units into the test.
         const internal = s.b.addExecutable(.{
@@ -478,7 +494,7 @@ const Suite = struct {
             .root_module = s.cModule(sanitize),
         });
         internal.bundle_ubsan_rt = sanitized;
-        const c: Configuration = .{ .b = s.p, .target = s.target, .optimize = s.optimize, .sanitize = sanitize, .upstreams = .of(s.p) };
+        const c: Configuration = .{ .b = s.p, .target = s.target, .optimize = s.optimize, .sanitize = sanitize, .own = s.p.path(""), .upstreams = .of(s.p) };
         c.addBoundary(internal.root_module, &.{ libraries.freetype, libraries.harfbuzz });
         internal.root_module.addCSourceFile(.{ .file = s.p.path("tests/c_internal.c"), .flags = &(c_base ++ freetype_defines ++ warnings) });
         _ = s.runC(internal);
@@ -491,10 +507,29 @@ const Suite = struct {
     }
 
     /// A header read through the installed headers alone.
-    fn translated(s: Suite, libraries: Libraries, header: []const u8) *std.Build.Module {
-        const step = s.b.addTranslateC(.{ .root_source_file = s.p.path(header), .target = s.target, .optimize = s.optimize });
-        for (libraries.all()) |lib| step.addIncludePath(lib.getEmittedIncludeTree());
+    fn translated(s: Suite, libraries: []const *Compile, header: LazyPath) *std.Build.Module {
+        const step = s.b.addTranslateC(.{ .root_source_file = header, .target = s.target, .optimize = s.optimize });
+        for (libraries) |lib| step.addIncludePath(lib.getEmittedIncludeTree());
         return step.createModule();
+    }
+
+    /// A header that includes every upstream header the artifacts install, for
+    /// src/testing/headers.zig: written from the lists they are installed by.
+    fn everyHeader(s: Suite, harfbuzz_headers: []const []const u8) LazyPath {
+        var text: std.Io.Writer.Allocating = .init(s.b.allocator);
+        write(&text.writer, harfbuzz_headers) catch @panic("OOM");
+        return s.b.addWriteFiles().add("upstream.h", text.written());
+    }
+
+    fn write(out: *std.Io.Writer, harfbuzz_headers: []const []const u8) !void {
+        // HarfBuzz's headers refuse to be included one by one without this.
+        try out.writeAll("#define HB_NO_SINGLE_HEADER_ERROR\n#include <ft2build.h>\n");
+        for (freetype_public_headers) |header| {
+            // The body of fterrors.h, which defines the macros it is made of.
+            if (std.mem.eql(u8, header, "fterrdef.h")) continue;
+            try out.print("#include <freetype/{s}>\n", .{header});
+        }
+        for (harfbuzz_headers) |header| try out.print("#include <{s}>\n", .{header});
     }
 
     fn cModule(s: Suite, sanitize: std.zig.SanitizeC) *std.Build.Module {
@@ -534,10 +569,251 @@ const Suite = struct {
                     },
                 }),
             });
-            step.dependOn(&s.b.addRunArtifact(example).step);
+            const run = s.b.addRunArtifact(example);
+            if (std.mem.eql(u8, source, example_sources[0])) {
+                example.root_module.addAnonymousImport("font.ttf", .{ .root_source_file = s.p.path("tests/fonts/NotoSans-Regular.ttf") });
+                run.expectStdOutEqual("3 runs, 18 glyphs, 146 pixels wide\n");
+            }
+            step.dependOn(&run.step);
             s.check_step.dependOn(&example.step);
         }
         s.test_step.dependOn(step);
+    }
+};
+
+/// One defect of ci/mutations.zon and what has to refuse it. ci/plant.zig reads
+/// the edits; the build reads the rest.
+const Mutation = struct {
+    name: []const u8,
+    by: enum {
+        /// The compiler or the linker: a line of its errors ends in `refusal`.
+        compile,
+        /// The test named `refusal`, which fails.
+        tests,
+        /// The test named `refusal`, which panics.
+        tests_abort,
+        /// The test named `refusal`, which reads an address it may not.
+        tests_crash,
+        /// The test named `refusal`, which frees a block through the wrong
+        /// allocator.
+        tests_mismatch,
+        /// A C program, which prints `refusal`.
+        smoke,
+        smoke_aborts,
+        internal,
+    },
+    refusal: []const u8,
+    /// What the build leaves out: a macro HarfBuzz is compiled with, a
+    /// FreeType source or a patch.
+    without: ?[]const u8 = null,
+    /// A HarfBuzz header installed besides.
+    installs: ?[]const u8 = null,
+    edits: []const struct { file: []const u8, from: []const u8, to: []const u8 } = &.{},
+};
+
+/// A guard that passes is indistinguishable from one that checks nothing, so
+/// each defect is planted in a copy of the package's sources, and that copy
+/// has to be refused the way the defect names. A test or a C program is built
+/// over the planted boundary and the upstreams the suite already compiled.
+const Mutations = struct {
+    suite: Suite,
+    step: *std.Build.Step,
+    /// What ci/plant.zig is built for.
+    tool_target: std.Build.ResolvedTarget,
+    only: []const u8,
+
+    const path = "ci/mutations.zon";
+
+    fn add(m: Mutations) void {
+        const s = m.suite;
+        const b = s.b;
+        var diagnostics: std.zon.parse.Diagnostics = undefined;
+        const cases = std.zon.parse.fromSlice([]const Mutation, .{
+            .gpa = b.allocator,
+            .arena = b.allocator,
+            .source = m.configured(path),
+            .diagnostics = &diagnostics,
+        }) catch |err| switch (err) {
+            error.ParseZon => diagnostics.fatal(path),
+            error.OutOfMemory => @panic("OOM"),
+        };
+        const plant = b.addExecutable(.{
+            .name = "plant",
+            .root_module = b.createModule(.{ .root_source_file = s.p.path("ci/plant.zig"), .target = m.tool_target, .optimize = .debug }),
+        });
+        s.test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .name = "plant-tests", .root_module = plant.root_module })).step);
+        const sources = b.addWriteFiles();
+        for ([_][]const u8{ "src", "ffi", "tests" }) |dir| _ = sources.addCopyDirectory(s.p.path(dir), dir, .{ .exclude_extensions = &.{".ttf"} });
+        const upstream_h = s.translated(&.{ s.package.artifact("freetype"), s.package.artifact("harfbuzz") }, s.everyHeader(&harfbuzz_public_headers));
+
+        var planted: usize = 0;
+        for (cases) |case| {
+            if (std.mem.find(u8, case.name, m.only) == null) continue;
+            planted += 1;
+            const run = b.addRunArtifact(plant);
+            run.setName(b.fmt("plant: {s}", .{case.name}));
+            run.addFileArg2(s.p.path(path), .{});
+            run.addArg(case.name);
+            run.addDirectoryArg2(sources.getDirectory(), .{});
+            m.require(case, run.addOutputDirectoryArg2("planted", .{}), upstream_h);
+        }
+        if (planted == 0) m.step.dependOn(&b.addFail(b.fmt("{s} has no defect whose name holds \"{s}\"", .{ path, m.only })).step);
+    }
+
+    fn require(m: Mutations, case: Mutation, tree: LazyPath, upstream_h: *std.Build.Module) void {
+        const s = m.suite;
+        const b = s.b;
+        var c: Configuration = .{ .b = s.p, .target = s.target, .optimize = s.optimize, .sanitize = .off, .own = s.p.path(""), .upstreams = .of(s.p) };
+        var freetype = s.package.artifact("freetype");
+        var harfbuzz = s.package.artifact("harfbuzz");
+        var headers = upstream_h;
+        if (case.without) |left_out| {
+            if (without(b, &harfbuzz_defines, left_out)) |macros| {
+                c.harfbuzz_macros = macros;
+            } else if (without(b, &freetype_sources, left_out)) |files| {
+                c.freetype_files = files;
+                freetype = c.freetype();
+            } else {
+                const patched = m.withoutPatch(case, left_out);
+                var changed = c;
+                changed.upstreams.freetype = patched;
+                freetype = changed.freetype();
+            }
+            harfbuzz = c.harfbuzz(freetype);
+        }
+        if (case.installs) |header| {
+            c.harfbuzz_headers = std.mem.concat(b.allocator, []const u8, &.{ &harfbuzz_public_headers, &.{header} }) catch @panic("OOM");
+            harfbuzz = c.harfbuzz(freetype);
+            headers = s.translated(&.{ freetype, harfbuzz }, s.everyHeader(c.harfbuzz_headers));
+        }
+        c.own = tree;
+
+        const module = switch (case.by) {
+            .compile, .tests, .tests_abort, .tests_crash, .tests_mismatch => m.testModule(case, tree, headers),
+            .smoke, .smoke_aborts, .internal => s.cModule(.off),
+        };
+        c.addBoundary(module, &.{ freetype, harfbuzz });
+        const refused = switch (case.by) {
+            .smoke, .smoke_aborts, .internal => b.addExecutable(.{ .name = "ztypeset-planted-c", .root_module = module }),
+            else => b.addTest(.{
+                .name = "ztypeset-planted",
+                .filters = if (case.by != .compile) b.graph.dupeStrings(&.{case.refusal}) else &.{},
+                .root_module = module,
+                .test_runner = .{ .path = s.p.path("ci/planted_runner.zig"), .mode = .simple },
+            }),
+        };
+        refused.step.name = case.name;
+        switch (case.by) {
+            .smoke, .smoke_aborts => module.addCSourceFile(.{ .file = tree.path(b, "tests/c_smoke.c"), .flags = &(c_base ++ warnings) }),
+            .internal => module.addCSourceFile(.{ .file = tree.path(b, "tests/c_internal.c"), .flags = &(c_base ++ freetype_defines ++ warnings) }),
+            else => {},
+        }
+        if (case.by != .internal) s.hostileEnvironment(refused);
+        if (case.by == .compile) {
+            // What only the linker sees is seen when there is a binary to make.
+            _ = refused.getEmittedBin();
+            refused.expect_errors = .{ .contains = case.refusal };
+            m.step.dependOn(&refused.step);
+            return;
+        }
+        // Not as a test the build runs: a failed one is what is wanted.
+        const run: *std.Build.Step.Run = .create(b, case.name);
+        run.addArtifactArg2(refused, .{});
+        if (case.by == .smoke or case.by == .smoke_aborts) run.addFileArg(s.p.path("tests/fonts/NotoSansHebrew-Regular.ttf"));
+        // The runner names the test it begins. One that fails ends the run with
+        // 1; one that takes the process with it is followed by the thread that
+        // panicked, and has no exit code to expect.
+        run.addCheck(switch (case.by) {
+            .tests, .tests_mismatch => .{ .expect_stderr_match = b.fmt("{s}...", .{case.refusal}) },
+            .tests_abort => .{ .expect_stderr_match = b.fmt("{s}...thread ", .{case.refusal}) },
+            .tests_crash => .{ .expect_stderr_match = b.fmt("{s}...Segmentation fault", .{case.refusal}) },
+            .smoke_aborts => .{ .expect_stderr_match = case.refusal },
+            else => .{ .expect_stdout_match = case.refusal },
+        });
+        if (case.by == .tests) run.addCheck(.{ .expect_term = .{ .exited = 1 } });
+        // ZTYPESET_EXIT_ALLOCATOR_MISMATCH.
+        if (case.by == .tests_mismatch) run.addCheck(.{ .expect_term = .{ .exited = 70 } });
+        m.step.dependOn(&run.step);
+    }
+
+    /// The suite's own module, but for the planted tree. The root is embedded,
+    /// for the lint reads a test's root as configured.
+    fn testModule(m: Mutations, case: Mutation, tree: LazyPath, upstream_h: *std.Build.Module) *std.Build.Module {
+        const s = m.suite;
+        const b = s.b;
+        const files = b.addWriteFiles();
+        const root = files.add("tests.zig", m.configured("src/tests.zig"));
+        _ = files.addCopyDirectory(tree.path(b, "src"), "", .{ .exclude_extensions = &.{"tests.zig"} });
+        var fonts = s.fonts;
+        for (case.edits) |edit| if (std.mem.eql(u8, edit.file, "tests/fonts.zig")) {
+            const beside = b.addWriteFiles();
+            _ = beside.addCopyDirectory(s.p.path("tests/fonts"), "fonts", .{});
+            fonts = b.createModule(.{ .root_source_file = beside.addCopyFile(tree.path(b, edit.file), "fonts.zig"), .target = s.target, .optimize = s.optimize });
+        };
+        const module = b.createModule(.{
+            .root_source_file = root,
+            .target = s.target,
+            .optimize = s.optimize,
+            .link_libc = true,
+            .sanitize_c = .off,
+            .imports = &.{
+                .{ .name = "fonts", .module = fonts },
+                .{ .name = "shakedown", .module = s.shakedown },
+                .{ .name = "ztypeset_h", .module = s.translated(&.{}, tree.path(b, "ffi/ztypeset.h")) },
+                .{ .name = "upstream_h", .module = upstream_h },
+            },
+        });
+        for (moduleImports(s.p, s.target, s.optimize)) |import| module.addImport(import.name, import.module);
+        return module;
+    }
+
+    /// FreeType with every patch but `dropped`, a path under patches/freetype.
+    fn withoutPatch(m: Mutations, case: Mutation, dropped: []const u8) LazyPath {
+        const s = m.suite;
+        const b = s.b;
+        const run = b.addRunArtifact(s.p.dependency("retrofit", .{ .target = b.graph.host, .optimize = .safe }).artifact("retrofit"));
+        run.setName(case.name);
+        run.addDirectoryArg2(s.p.dependency("freetype", .{}).path(""), .{});
+        const tree = run.addOutputDirectoryArg2("patched", .{});
+        const series = m.patches("patches/freetype") catch |err| std.debug.panic("patches/freetype: {t}", .{err});
+        run.addDirectoryArg2(s.p.path("patches/freetype"), .{});
+        for (without(b, series, dropped) orelse std.debug.panic("{s}: nothing in the build is \"{s}\"", .{ path, dropped })) |patch| {
+            run.addArg(std.Io.Dir.path.basename(patch));
+            run.addFileInput(s.p.path(patch));
+        }
+        return tree;
+    }
+
+    /// The patches of `sub_path`, in the order they are applied.
+    fn patches(m: Mutations, sub_path: []const u8) ![]const []const u8 {
+        const b = m.suite.b;
+        const io = b.graph.io;
+        var dir = try m.suite.p.root.openDir(io, sub_path, .{ .iterate = true });
+        defer dir.close(io);
+        var found: std.ArrayList([]const u8) = .empty;
+        var entries = dir.iterate();
+        while (try entries.next(io)) |entry| try found.append(b.allocator, b.fmt("{s}/{s}", .{ sub_path, entry.name }));
+        std.mem.sort([]const u8, found.items, {}, struct {
+            fn before(_: void, x: []const u8, y: []const u8) bool {
+                return std.mem.order(u8, x, y) == .lt;
+            }
+        }.before);
+        return found.items;
+    }
+
+    /// `list` but for `left_out`, or null when it is not in it.
+    fn without(b: *std.Build, list: []const []const u8, left_out: []const u8) ?[]const []const u8 {
+        for (list, 0..) |item, at| if (std.mem.eql(u8, item, left_out))
+            return std.mem.concat(b.allocator, []const u8, &.{ list[0..at], list[at + 1 ..] }) catch @panic("OOM");
+        return null;
+    }
+
+    /// A file of the package the build itself reads.
+    fn configured(m: Mutations, file: []const u8) [:0]const u8 {
+        const p = m.suite.p;
+        p.dependOnFileContents(p.path(file));
+        return p.root.root_dir.handle.readFileAllocOptions(m.suite.b.graph.io, file, p.allocator, .limited(1 << 20), .of(u8), 0) catch |err|
+            std.debug.panic("{s}: {t}", .{ file, err });
     }
 };
 
@@ -563,10 +839,10 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
 }
 
 /// Listed rather than globbed, so the graph is what the manifest says.
-const example_sources = [_][]const u8{"examples/quickstart.zig"};
+const example_sources = [_][]const u8{ "examples/usage.zig", "examples/quickstart.zig" };
 
 /// The repository checks: each is built, its tests run, then it runs over the
-/// tree. ci/preflight.json runs each as an extra check.
+/// tree. ci/preflight.json names each under `checks`.
 const checks = [_]struct { name: []const u8, source: []const u8 }{
     .{ .name = "check-coverage", .source = "ci/coverage.zig" },
     .{ .name = "check-ignored", .source = "ci/ignored.zig" },

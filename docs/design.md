@@ -41,18 +41,15 @@ into a compilation that is itself sanitized.
 The newest releases as of 2026-12-21 (their GitHub repositories). `build.zig.zon`
 pins each by hash. HarfBuzz is compiled with `patches/harfbuzz`, one
 upstream commit made after 15.2.0: a constant that Windows' C runtime 10.0.19041
-defines in a way Clang refuses. FreeType is compiled with `patches/freetype`: five
+defines in a way Clang refuses. FreeType is compiled with `patches/freetype`: three
 upstream commits made after 2.15.0, each naming
 its commit, and one fix of ztypeset's own, which belongs upstream too.
 
-- `0001`: a variation region list's length wraps where `long` is 32 bits, as on
-  Windows, and the reads after it leave the frame.
-- `0002` and `0003`: the autohinter goes on without its reverse character map
+- `0001` and `0002`: the autohinter goes on without its reverse character map
   and reads through null; a hash table loses its nodes when it cannot grow.
   `src/testing/faults.zig` crashed there on 2.15.0 as released (2026-12-22).
-- `0004`: a leak when a variable font's tuples cannot be allocated.
-- `0005`: a format 4 character map read past its table.
-- `0006`, not upstream as of 2026-12-22: the signed distance field renderer leaks
+- `0003`: a format 4 character map read past its table.
+- `0004`, not upstream as of 2026-12-22: the signed distance field renderer leaks
   its shape when an allocation is refused, which the same sweep found.
 
 HarfBuzz's pin is the archive of its `src/` tree alone, by git tree id: the
@@ -171,15 +168,18 @@ A `reallocate` that returns null declines; it does not report failure. ztypeset
 then allocates, copies and frees. HarfBuzz treats a failed allocation as a
 reason to skip optional work, so passing the null on would shape Arabic as
 unjoined letters without an error. A shape during which any allocation was
-refused is `error.OutOfMemory` for the same reason, and what HarfBuzz did
-without stays missing from that font: release the font after one.
+refused is `error.OutOfMemory` for the same reason. What HarfBuzz did without
+stays missing from that font, and so does the map FreeType's autohinter moves
+marks by, so the font answers `error.OutOfMemory` to every later shape, metric,
+glyph, name and face: release it and create it again.
 
 HarfBuzz keeps caches for the life of the process, and `-DHB_NO_ATEXIT` keeps it
 from freeing them in an exit handler that could outlive the host's allocator.
 `setAllocator` fills them first (`warmup`), so a counting allocator sees a
 balanced heap. Three need a font: the font functions behind
-`use_freetype_metrics`, one entry per language tag, and the pen of a font with
-a VARC table. Shape one run with each before installing if you count.
+`use_freetype_metrics`, one entry per language tag shaped with or named in a font
+whose instance names are read, and the pen of a font with a VARC table. Use each
+once before installing if you count.
 
 ## Untrusted input
 
@@ -255,3 +255,12 @@ the C compiler chose, and `ztypesetAbiProbe` writes a different value into every
 field, which is what catches two fields of one type swapped.
 `ffi/ztypeset_abi.c` asserts what the boundary assumes of the upstream types.
 `ci/coverage.zig` holds every entry point to a Zig caller and a null call.
+
+## The guards, held to what they guard
+
+A guard that passes looks exactly like one that checks nothing.
+`bay check-mutations` plants each defect of `ci/mutations.zon` in a copy of the
+sources, or leaves a macro, a source or a patch out of the build, and requires
+the refusal the defect names: the compiler's or the linker's error, the failure
+of one named test, or what a C program prints. `-Dmutation=<text>` plants the
+defects whose name holds the text.

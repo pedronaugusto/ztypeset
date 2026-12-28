@@ -26,7 +26,7 @@ fn pascal(comptime snake: []const u8) []const u8 {
 }
 
 /// The `c.zig` type a `ZtypesetAbiLayout` field prefix names.
-fn layoutType(comptime prefix: []const u8) type {
+fn LayoutType(comptime prefix: []const u8) type {
     if (!@hasDecl(c, pascal(prefix))) {
         @compileError("ZtypesetAbiLayout has a field named for `" ++ prefix ++
             "`, so src/c.zig must declare the type `" ++ pascal(prefix) ++
@@ -54,7 +54,7 @@ fn layoutExpectation(comptime name: []const u8) usize {
     if (comptime std.mem.eql(u8, name, "layout_size")) return @sizeOf(c.AbiLayout);
 
     if (comptime std.mem.find(u8, name, "_offset_")) |at| {
-        const Owner = layoutType(name[0..at]);
+        const Owner = LayoutType(name[0..at]);
         const member = name[at + "_offset_".len ..];
         if (!@hasField(Owner, member)) {
             @compileError("ZtypesetAbiLayout." ++ name ++ " names a field `" ++ member ++
@@ -63,17 +63,17 @@ fn layoutExpectation(comptime name: []const u8) usize {
         return @offsetOf(Owner, member);
     }
     if (comptime std.mem.endsWith(u8, name, "_size")) {
-        return @sizeOf(layoutType(name[0 .. name.len - "_size".len]));
+        return @sizeOf(LayoutType(name[0 .. name.len - "_size".len]));
     }
     if (comptime std.mem.endsWith(u8, name, "_align")) {
-        return @alignOf(layoutType(name[0 .. name.len - "_align".len]));
+        return @alignOf(LayoutType(name[0 .. name.len - "_align".len]));
     }
     if (comptime std.mem.endsWith(u8, name, "_last")) {
-        const fields = reflect.enumFields(layoutType(name[0 .. name.len - "_last".len]));
+        const fields = reflect.enumFields(LayoutType(name[0 .. name.len - "_last".len]));
         return @intCast(fields[fields.len - 1].value);
     }
     if (comptime std.mem.endsWith(u8, name, "_count")) {
-        return @typeInfo(layoutType(name[0 .. name.len - "_count".len])).@"enum".field_names.len;
+        return @typeInfo(LayoutType(name[0 .. name.len - "_count".len])).@"enum".field_names.len;
     }
     @compileError("ZtypesetAbiLayout." ++ name ++
         " ends in none of _size, _align, _offset_<field>, _last or _count, so " ++
