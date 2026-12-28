@@ -263,4 +263,5 @@ A guard that passes looks exactly like one that checks nothing.
 sources, or leaves a macro, a source or a patch out of the build, and requires
 the refusal the defect names: the compiler's or the linker's error, the failure
 of one named test, or what a C program prints. `-Dmutation=<text>` plants the
-defects whose name holds the text.
+defects whose name holds the text, `-Dmutation-half=0` or `1` every other
+one, as the two hosted jobs do.

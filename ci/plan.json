@@ -7,7 +7,7 @@
       "name": "ci",
       "dispatch": true,
       "at_once": {
-        "jobs": 7,
+        "jobs": 8,
         "macos": 1
       },
       "jobs": [
@@ -42,9 +42,14 @@
           "work": "8cc19e2c6baa9531e5777f7357a811a11a89ac35ef201bcfe7f2451ef48dae2f"
         },
         {
-          "name": "guard mutations",
+          "name": "guard mutations, first half",
           "os": "ubuntu-latest",
-          "work": "259bbce9ea56fb5b44e1f3eaf96f529099ef3337e00256b994c43ddedecf8565"
+          "work": "7deec6e2b7accba0c7fdd65ad1f2d6e0518604858af64119312146f9a6ca6881"
+        },
+        {
+          "name": "guard mutations, second half",
+          "os": "ubuntu-latest",
+          "work": "9ae8adefe0efbc5a82286cd623923c3939982f0070d7b3d7fdff50fc23000aee"
         }
       ]
     },
@@ -52,7 +57,7 @@
       "name": "release",
       "dispatch": true,
       "at_once": {
-        "jobs": 13,
+        "jobs": 14,
         "macos": 1
       },
       "jobs": [
@@ -117,9 +122,14 @@
           "work": "51ecf308e4a4175d5a7d73e84967a9f5524dd801a506103e655158ea8acd7445"
         },
         {
-          "name": "guard mutations",
+          "name": "guard mutations, first half",
           "os": "ubuntu-latest",
-          "work": "259bbce9ea56fb5b44e1f3eaf96f529099ef3337e00256b994c43ddedecf8565"
+          "work": "7deec6e2b7accba0c7fdd65ad1f2d6e0518604858af64119312146f9a6ca6881"
+        },
+        {
+          "name": "guard mutations, second half",
+          "os": "ubuntu-latest",
+          "work": "9ae8adefe0efbc5a82286cd623923c3939982f0070d7b3d7fdff50fc23000aee"
         }
       ]
     },

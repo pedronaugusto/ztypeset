@@ -334,7 +334,8 @@ const Configuration = struct {
         return lib;
     }
 
-    fn harfbuzz(c: Configuration, freetype_lib: *Compile) *Compile {
+    /// `freetype_lib`: null where what links it brings a FreeType of its own.
+    fn harfbuzz(c: Configuration, freetype_lib: ?*Compile) *Compile {
         const b = c.b;
         const lib = c.library("harfbuzz");
         const msvc = c.target.result.abi == .msvc;
@@ -347,7 +348,7 @@ const Configuration = struct {
             .files = &harfbuzz_sources,
             .flags = std.mem.concat(b.allocator, []const u8, &.{ if (msvc) &cxx_msvc else &cxx_other, &freetype_defines, c.harfbuzz_macros }) catch @panic("OOM"),
         });
-        lib.root_module.linkLibrary(freetype_lib);
+        if (freetype_lib) |linked| lib.root_module.linkLibrary(linked);
         // At the include root, where the `#include <hb.h>` HarfBuzz documents
         // resolves without pkg-config.
         for (c.harfbuzz_headers) |header| lib.installHeader(c.upstreams.harfbuzz.path(b, header), header);
@@ -406,9 +407,11 @@ pub fn dev(b: *std.Build, tools: type) void {
     suite.addExamples();
     const mutations: Mutations = .{
         .suite = suite,
+        .harfbuzz_alone = (Configuration{ .b = p, .target = target, .optimize = optimize, .sanitize = .off, .own = p.path(""), .upstreams = .of(p) }).harfbuzz(null),
         .step = b.step("check-mutations", "Plant each defect in ci/mutations.zon and require its refusal"),
         .tool_target = preflight.toolTarget(b),
         .only = b.option([]const u8, "mutation", "Plant only the defects whose name holds this") orelse "",
+        .half = b.option(u1, "mutation-half", "Plant every other defect: 0 from the first, 1 from the second"),
     };
     mutations.add();
 
@@ -628,10 +631,15 @@ const Mutation = struct {
 /// over the planted boundary and the upstreams the suite already compiled.
 const Mutations = struct {
     suite: Suite,
+    /// For the defects of FreeType: HarfBuzz's own code is the same in each,
+    /// and takes longer to compile than all else of them.
+    harfbuzz_alone: *Compile,
     step: *std.Build.Step,
     /// What ci/plant.zig is built for.
     tool_target: std.Build.ResolvedTarget,
     only: []const u8,
+    /// Of the defects in their order, so the two together plant every one.
+    half: ?u1,
 
     const path = "ci/mutations.zon";
 
@@ -658,8 +666,9 @@ const Mutations = struct {
         const upstream_h = s.translated(&.{ s.package.artifact("freetype"), s.package.artifact("harfbuzz") }, s.everyHeader(&harfbuzz_public_headers));
 
         var planted: usize = 0;
-        for (cases) |case| {
+        for (cases, 0..) |case, i| {
             if (std.mem.find(u8, case.name, m.only) == null) continue;
+            if (m.half) |half| if (i % 2 != half) continue;
             planted += 1;
             const run = b.addRunArtifact(plant);
             run.setName(b.fmt("plant: {s}", .{case.name}));
@@ -681,21 +690,23 @@ const Mutations = struct {
         if (case.without) |left_out| {
             if (without(b, &harfbuzz_defines, left_out)) |macros| {
                 c.harfbuzz_macros = macros;
+                harfbuzz = c.harfbuzz(freetype);
             } else if (without(b, &freetype_sources, left_out)) |files| {
                 c.freetype_files = files;
                 freetype = c.freetype();
+                harfbuzz = m.harfbuzz_alone;
             } else {
                 const patched = m.withoutPatch(case, left_out);
                 var changed = c;
                 changed.upstreams.freetype = patched;
                 freetype = changed.freetype();
+                harfbuzz = m.harfbuzz_alone;
             }
-            harfbuzz = c.harfbuzz(freetype);
         }
         if (case.installs) |header| {
             c.harfbuzz_headers = std.mem.concat(b.allocator, []const u8, &.{ &harfbuzz_public_headers, &.{header} }) catch @panic("OOM");
-            harfbuzz = c.harfbuzz(freetype);
-            headers = s.translated(&.{ freetype, harfbuzz }, s.everyHeader(c.harfbuzz_headers));
+            // For what it installs, which no code is compiled for.
+            headers = s.translated(&.{ freetype, c.harfbuzz(freetype) }, s.everyHeader(c.harfbuzz_headers));
         }
         c.own = tree;
 

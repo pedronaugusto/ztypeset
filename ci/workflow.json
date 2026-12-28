@@ -14,8 +14,15 @@
   ],
   "jobs": [
     {
-      "name": "guard mutations",
+      "name": "guard mutations, first half",
       "step": "check-mutations",
+      "args": ["-Dmutation-half=0"],
+      "tiers": ["ci", "release"]
+    },
+    {
+      "name": "guard mutations, second half",
+      "step": "check-mutations",
+      "args": ["-Dmutation-half=1"],
       "tiers": ["ci", "release"]
     }
   ]
