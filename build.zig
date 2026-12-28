@@ -394,7 +394,14 @@ pub fn dev(b: *std.Build, tools: type) void {
         .ubsan_step = b.step("test-ubsan", "Run the Zig tests against the sanitized C alone"),
         .c_step = b.step("test-c", "Run the C tests alone"),
     };
-    suite.add(.full);
+    // The sanitized half finds nothing where it does not run, and takes both C
+    // libraries once more: another system's build has it in its own step alone.
+    const host = b.graph.host.result;
+    var sanitized = suite;
+    if (target.result.os.tag != host.os.tag or target.result.cpu.arch != host.cpu.arch) {
+        for ([_]**std.Build.Step{ &sanitized.test_step, &sanitized.check_step, &sanitized.c_step }) |step| step.* = suite.ubsan_step;
+    }
+    sanitized.add(.full);
     suite.add(.off);
     suite.addExamples();
     const mutations: Mutations = .{
@@ -503,7 +510,11 @@ const Suite = struct {
     /// What sets HarfBuzz's environment variables to values that change what it
     /// does: with HB_NO_GETENV they change nothing.
     fn hostileEnvironment(s: Suite, exe: *Compile) void {
-        exe.root_module.addCSourceFile(.{ .file = s.p.path("tests/environment.c"), .flags = &(c_base ++ warnings) });
+        // An object of its own: in the fuzzed module clang would count its
+        // branches in Zig's section, and Zig's fuzzer refuse the sum.
+        const object = s.b.addObject(.{ .name = s.b.fmt("{s}-environment", .{exe.name}), .root_module = s.cModule(.off) });
+        object.root_module.addCSourceFile(.{ .file = s.p.path("tests/environment.c"), .flags = &(c_base ++ warnings) });
+        exe.root_module.addObject(object);
     }
 
     /// A header read through the installed headers alone.

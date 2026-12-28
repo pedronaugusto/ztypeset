@@ -7,7 +7,7 @@
       "name": "ci",
       "dispatch": true,
       "at_once": {
-        "jobs": 6,
+        "jobs": 7,
         "macos": 1
       },
       "jobs": [
@@ -37,6 +37,11 @@
           "work": "76d9b3ac5bfbff0c8ff53fc4aec569c2827cc36c258c15172a484af990e7b4e2"
         },
         {
+          "name": "test (x86_64-windows-msvc on windows-latest, Debug)",
+          "os": "windows-latest",
+          "work": "8cc19e2c6baa9531e5777f7357a811a11a89ac35ef201bcfe7f2451ef48dae2f"
+        },
+        {
           "name": "guard mutations",
           "os": "ubuntu-latest",
           "work": "259bbce9ea56fb5b44e1f3eaf96f529099ef3337e00256b994c43ddedecf8565"
@@ -47,7 +52,7 @@
       "name": "release",
       "dispatch": true,
       "at_once": {
-        "jobs": 14,
+        "jobs": 13,
         "macos": 1
       },
       "jobs": [
@@ -74,12 +79,12 @@
         {
           "name": "test (windows-latest, ReleaseSafe)",
           "os": "windows-latest",
-          "work": "a736549d62363896a525d96c21b5af3d3600fbcf0635094cd9ca6cb6d649e692"
+          "work": "74989fa3cbbed3a39b157d5c600560770081c142f17eead7679674636ff7af49"
         },
         {
           "name": "Cross compile",
           "os": "ubuntu-latest",
-          "work": "d24262ee6975d6b715eb4ac482f0eb3a54486da1c22f6e0d1e2d330e1369e649"
+          "work": "487fd4950ed3a88d3d3f276e10b99a0c33e707b144425e86e1da108dc2bb1649"
         },
         {
           "name": "Linux release legs (ReleaseSafe, hardened)",
@@ -95,11 +100,6 @@
           "name": "SDK link (Windows) x86_64-windows-gnu",
           "os": "windows-latest",
           "work": "d3c87cb0a50fbc798e83b319e7aa8098f9a9d32c32d356f0e7299bf6ad6b82af"
-        },
-        {
-          "name": "SDK link (Windows) x86_64-windows-msvc",
-          "os": "windows-latest",
-          "work": "7b77f94e3339ba5f8f5a14a9f5a64910432ccd88430278e4c7945a2a27b87f69"
         },
         {
           "name": "SDK link (Windows) aarch64-windows-gnu",
@@ -172,9 +172,9 @@
           "work": "7d2a60a40c754af94b709115127c23619d8a5c8918da0845d3e9693137bc47c1"
         },
         {
-          "name": "test (x86_64-windows-msvc on windows-latest, Debug)",
+          "name": "test (x86_64-windows-msvc on windows-latest, ReleaseSafe)",
           "os": "windows-latest",
-          "work": "24ae7878847137f8b3db1cc4d6ae68335571fbd0cd6ed01519d7bd72ec55b360"
+          "work": "9f797b7f5266dc1250dda394712cc9bb7af24f1d6c090e02fa0cd4dd9792273e"
         },
         {
           "name": "test (riscv64-linux on its kernel under QEMU, ReleaseSafe)",

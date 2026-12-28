@@ -4,7 +4,10 @@
     "aarch64-linux-gnu",
     "x86_64-linux-musl",
     "x86_64-windows-gnu",
-    "x86_64-windows-msvc",
+    {
+      "target": "x86_64-windows-msvc",
+      "built_on": "x86_64-windows"
+    },
     "aarch64-windows-gnu",
     "x86_64-macos",
     "aarch64-macos"
