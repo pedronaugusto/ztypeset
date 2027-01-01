@@ -80,7 +80,7 @@ paragraph is one line.
 Requires Zig 0.17.1 and libc:
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/ztypeset#v0.4.0
+zig fetch --save git+https://github.com/pedronaugusto/ztypeset#v0.4.1
 ```
 
 Then in `build.zig`:

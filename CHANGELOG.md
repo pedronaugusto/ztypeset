@@ -12,6 +12,13 @@ header describes.
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-01
+
+### Changed
+
+- On xenoglyph 0.8.0, which the other packages stand on, so that a program
+  that takes ztypeset beside them holds one xenoglyph and not two.
+
 ## [0.4.0] - 2027-01-01
 
 ### Breaking
@@ -983,7 +990,9 @@ says.
   `ztypesetAbiLayout`/`ztypesetAbiProbe` handshake, and the vendored FreeType,
   HarfBuzz, SheenBidi and libunibreak that stand behind them.
 
-[Unreleased]: https://github.com/pedronaugusto/ztypeset/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/pedronaugusto/ztypeset/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/pedronaugusto/ztypeset/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/pedronaugusto/ztypeset/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/pedronaugusto/ztypeset/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/pedronaugusto/ztypeset/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/pedronaugusto/ztypeset/compare/v0.1.0...v0.2.0
