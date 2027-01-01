@@ -8,61 +8,47 @@ breaks, the atlas and drawing are the host's.
 
 ## Usage
 
-Both blocks are regions of [`examples/quickstart.zig`](examples/quickstart.zig),
-which the tests build and run; the gate fails if a copy has drifted from it.
-
 <!-- BEGIN GENERATED zig build docs -- usage -->
 ```zig
+const std = @import("std");
 const ztypeset = @import("ztypeset");
 
-// Copied, not borrowed: ztypeset keeps its own copy for as long as any handle
-// can reach it. Installing also warms the caches the upstreams keep for the
-// life of the process, so this allocator only ever sees ztypeset's working set.
-try ztypeset.setAllocator(gpa);
-defer ztypeset.resetAllocator();
+pub fn main(init: std.process.Init) !void {
+    const library = try ztypeset.Library.init();
+    defer library.deinit();
+    const font = try library.createFont(@embedFile("font.ttf"), 0); // borrowed: outlives the font
+    defer font.deinit();
+    const face = try font.face(0, 16); // the font at 16 pixels
+    defer face.deinit();
+    const shaper = try ztypeset.Shaper.init();
+    defer shaper.deinit();
 
-const library = try ztypeset.Library.init();
-defer library.deinit();
-
-// The bytes are BORROWED and must outlive the font. Handles have no
-// destruction order: whichever of a pair goes second frees what they share.
-const font = try library.createFont(font_bytes, 0);
-defer font.deinit();
-
-// A face is the font at one size. Make one per size you draw; a second size
-// costs a size, not another parse.
-const face = try font.face(0, 16);
-defer face.deinit();
-
-const shaper = try ztypeset.Shaper.init();
-defer shaper.deinit();
-
-const paragraph = try ztypeset.Paragraph.init(gpa, text, .{});
-defer paragraph.deinit();
-
-// shapingRuns, not visualRuns: one visual run can span several scripts, and
-// HarfBuzz shapes one script at a time.
-for (paragraph.shapingRuns()) |run| {
-    // shapeRun, not shape: the PARAGRAPH owns the text, so a run can only be
-    // applied to the text it came from, HarfBuzz sees the characters either
-    // side of the run, direction and script come from the run itself, and
-    // text a paragraph already validated is not validated again per run.
-    const glyphs = try shaper.shapeRun(face, &paragraph, run, .{});
-    for (glyphs) |glyph| {
-        const bitmap = try face.renderGlyph(glyph.glyph_id, .a8, .light, 0, 0);
-        // ... into your atlas, before the next call on this face.
-        _ = bitmap;
+    const paragraph = try ztypeset.Paragraph.init(init.gpa, "Hello Ελληνικά мир", .{});
+    defer paragraph.deinit();
+    var glyphs: usize = 0;
+    var width: f32 = 0;
+    for (paragraph.shapingRuns()) |run| { // one script and one direction each
+        for (try shaper.shapeRun(face, &paragraph, run, .{})) |glyph| {
+            // Its pixels, yours to copy before the next call on this face.
+            _ = try face.renderGlyph(glyph.glyph_id, .a8, .light, 0, 0);
+            glyphs += 1;
+            width += glyph.x_advance;
+        }
     }
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &.{});
+    try stdout.interface.print("{d} runs, {d} glyphs, {d:.0} pixels wide\n", .{ paragraph.shapingRuns().len, glyphs, width });
 }
 ```
 <!-- END GENERATED -->
 
-Pick the face per run from `run.script` when you carry more than one font;
-ztypeset has no fallback chain of its own. `Font.coveredPrefix` says how much of
-a text one font covers.
+`shapingRuns`, not `visualRuns`: one visual run can span several scripts, and
+HarfBuzz shapes one script at a time. Pick the face per run from `run.script`
+when you carry more than one font; ztypeset has no fallback chain of its own.
+`Font.coveredPrefix` says how much of a text one font covers.
 
 When the text wraps, ask where it may break, decide with your own width, and
-take a `Line` for each line:
+take a `Line` for each line. [`examples/quickstart.zig`](examples/quickstart.zig)
+has the whole of it, and an allocator of the host's own:
 
 <!-- BEGIN GENERATED zig build docs -- wrapping -->
 ```zig
@@ -94,7 +80,7 @@ paragraph is one line.
 Requires Zig 0.17.1 and libc:
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/ztypeset
+zig fetch --save git+https://github.com/pedronaugusto/ztypeset#v0.4.0
 ```
 
 Then in `build.zig`:

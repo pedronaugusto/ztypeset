@@ -12,9 +12,11 @@ header describes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
 ### Breaking
 
-- Paragraphs, their lines, scripts and breaks are Zig over xenoglyph 0.6.3, at
+- Paragraphs, their lines, scripts and breaks are Zig over xenoglyph 0.8.1, at
   Unicode 18.0, where they were C over SheenBidi 3.0.0 and libunibreak 7.0.
   Results differ where Unicode did.
 - `Paragraph.init` takes the allocator first: `Paragraph.init(gpa, text, .{})`.
@@ -38,7 +40,11 @@ header describes.
   The functions `segmentation` and `segmentationHas` are gone: read
   `paragraph.segmentation().lines`.
 - `BaseDirection`, `ScriptRun`, `ShapingRun`, `VisualRun` are Zig types, no
-  longer laid out as C's.
+  longer laid out as C's. Their fields are where Zig puts them:
+  `ScriptRun.length`, `ScriptRun.offset`, `ScriptRun.script`,
+  `ShapingRun.length`, `ShapingRun.level`, `ShapingRun.offset`,
+  `ShapingRun.script`, `VisualRun.length`, `VisualRun.level`,
+  `VisualRun.offset`.
 - The C API has no paragraphs, and `ZTYPESET_RESULT_BUFFER_TOO_SMALL` is 9. A C
   host brings its own analysis and shapes with `ztypesetShaperShape`. Gone from
   `ztypeset.h` and from `ztypeset.c` are the functions `c.ztypesetLineCreate`,
@@ -71,6 +77,26 @@ header describes.
   `c.AbiLayout.segmentation_last`, `c.AbiLayout.segmentation_size`,
   `c.AbiLayout.visual_run_align`, `c.AbiLayout.visual_run_size`,
   `c.AbiProbe.script_run`, `c.AbiProbe.shaping_run`, `c.AbiProbe.visual_run`.
+- With those gone, these are earlier in the two structs than they were:
+  `c.AbiLayout.bitmap_format_last`, `c.AbiLayout.bitmap_format_size`,
+  `c.AbiLayout.cluster_level_last`, `c.AbiLayout.cluster_level_size`,
+  `c.AbiLayout.direction_last`, `c.AbiLayout.direction_size`,
+  `c.AbiLayout.encoding_last`, `c.AbiLayout.encoding_size`,
+  `c.AbiLayout.glyph_bitmap_align`, `c.AbiLayout.glyph_bitmap_offset_format`,
+  `c.AbiLayout.glyph_bitmap_offset_pitch`,
+  `c.AbiLayout.glyph_bitmap_offset_pixels`,
+  `c.AbiLayout.glyph_bitmap_offset_x_advance`, `c.AbiLayout.glyph_bitmap_size`,
+  `c.AbiLayout.glyph_flag_last`, `c.AbiLayout.glyph_flag_size`,
+  `c.AbiLayout.hinting_last`, `c.AbiLayout.hinting_size`,
+  `c.AbiLayout.line_cap_last`, `c.AbiLayout.line_cap_size`,
+  `c.AbiLayout.line_join_last`, `c.AbiLayout.line_join_size`,
+  `c.AbiLayout.metric_count`, `c.AbiLayout.metric_size`,
+  `c.AbiLayout.render_mode_last`, `c.AbiLayout.render_mode_size`,
+  `c.AbiLayout.result_count`, `c.AbiLayout.result_last`,
+  `c.AbiLayout.result_size`, `c.AbiLayout.stroke_style_last`,
+  `c.AbiLayout.stroke_style_size`, `c.AbiProbe.charmap`,
+  `c.AbiProbe.glyph_bitmap`, `c.AbiProbe.matrix`, `c.AbiProbe.outline_funcs`,
+  `c.AbiProbe.stroke`, `c.AbiProbe.variation`, `c.AbiProbe.variation_axis`.
 - `sheenbidiVersion`, `unibreakVersion` are gone with the libraries, and so are
   the `sheenbidi` and `unibreak` artifacts.
 - `Error` lost `BidiFailed` and gained `BitmapTooLarge`, so the error set of
@@ -102,7 +128,9 @@ header describes.
 - `Library.setMaxBitmap`, and in C `ztypesetLibrarySetMaxBitmap`,
   `ZTYPESET_MAX_BITMAP_DEFAULT` and `ZTYPESET_RESULT_BITMAP_TOO_LARGE`: the most
   bytes a glyph's bitmap may take, checked before FreeType allocates it.
-- `Paragraph.Options.limit`, the most bytes of UTF-8 a paragraph may take.
+- `Paragraph.Options.limit`, the most bytes of UTF-8 a paragraph may take. It
+  is a type of aegis 0.7.0: a program that hands it to aegis itself pins the
+  same version.
 - `Paragraph.text`: its copy of the text, a `Text` over the three encodings.
 - `ztypesetShaperShapeWellFormed`: a range of text the caller has validated,
   shaped without walking it again.
@@ -111,15 +139,31 @@ header describes.
 ### Changed
 
 - FreeType is 2.15.0, from 2.14.3, and HarfBuzz 15.2.0, from 14.4.0. Zig fetches
-  both by hash; the package no longer carries their sources. Five fixes FreeType
+  both by hash; the package no longer carries their sources. Three fixes FreeType
   made after 2.15.0, and one of ztypeset's own, are applied to it
   (`patches/freetype`), and one HarfBuzz made after 15.2.0 (`patches/harfbuzz`).
 - Running out of memory while loading a font, shaping or drawing is
   `error.OutOfMemory`, where a font could be reported as `error.BadFont` and a
-  run shaped without its layout tables could be returned as a success.
+  run shaped without its layout tables could be returned as a success. So are
+  `Library.init`, `Font.face` and `Font.setVariations`, which could succeed
+  without a renderer, the font's functions or its new coordinates.
+  `Face.glyphExtents` and `Face.decomposeOutline` never looked.
+- A font one of whose tables was read without enough memory answers
+  `error.OutOfMemory` to every later shape, metric, glyph, name and face. It
+  answered a retry with the wrong glyphs, or drew them without a hint.
 - `warmup` also fills the caches HarfBuzz builds to measure colour and
-  emboldened glyphs.
+  emboldened glyphs, and the FreeType library it falls back to.
+- The README's example is a whole program, and prints what it made. The longer
+  one is `examples/quickstart.zig`.
 - The design notes are one document, `docs/design.md`.
+
+## [0.3.1] - 2026-12-24
+
+### Fixed
+
+- libunibreak links as one object. Five of its tables were compiled twice, so a
+  link of the library's objects together, as a cross compile to x86_64 Linux
+  makes, was refused with a duplicate symbol.
 
 ## [0.3.0] - 2026-10-17
 
