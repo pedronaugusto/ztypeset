@@ -57,7 +57,7 @@
       "name": "release",
       "dispatch": true,
       "at_once": {
-        "jobs": 14,
+        "jobs": 13,
         "macos": 1
       },
       "jobs": [
@@ -87,9 +87,14 @@
           "work": "74989fa3cbbed3a39b157d5c600560770081c142f17eead7679674636ff7af49"
         },
         {
-          "name": "Cross compile",
+          "name": "Cross compile shard 1/2",
           "os": "ubuntu-latest",
-          "work": "487fd4950ed3a88d3d3f276e10b99a0c33e707b144425e86e1da108dc2bb1649"
+          "work": "d8ae98fbc4afd4a71a28f91bf35c0e9e3f393e555b2e5a89753edf51c21edb1c"
+        },
+        {
+          "name": "Cross compile shard 2/2",
+          "os": "ubuntu-latest",
+          "work": "332dede9150b13f8daee2d161d1b13dfbbbc440bc5724e5e013e303aeea0aca7"
         },
         {
           "name": "Linux release legs (ReleaseSafe, hardened)",
@@ -120,16 +125,6 @@
           "name": "link (macOS) aarch64-macos",
           "os": "ubuntu-latest",
           "work": "51ecf308e4a4175d5a7d73e84967a9f5524dd801a506103e655158ea8acd7445"
-        },
-        {
-          "name": "guard mutations, first half",
-          "os": "ubuntu-latest",
-          "work": "7deec6e2b7accba0c7fdd65ad1f2d6e0518604858af64119312146f9a6ca6881"
-        },
-        {
-          "name": "guard mutations, second half",
-          "os": "ubuntu-latest",
-          "work": "9ae8adefe0efbc5a82286cd623923c3939982f0070d7b3d7fdff50fc23000aee"
         }
       ]
     },

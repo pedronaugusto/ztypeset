@@ -12,18 +12,19 @@
     "x86_64-macos",
     "aarch64-macos"
   ],
+  "shards": {"cross": 2},
   "jobs": [
     {
       "name": "guard mutations, first half",
       "step": "check-mutations",
       "args": ["-Dmutation-half=0"],
-      "tiers": ["ci", "release"]
+      "tiers": ["ci"]
     },
     {
       "name": "guard mutations, second half",
       "step": "check-mutations",
       "args": ["-Dmutation-half=1"],
-      "tiers": ["ci", "release"]
+      "tiers": ["ci"]
     }
   ]
 }

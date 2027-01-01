@@ -1,6 +1,6 @@
 .{
     .name = .ztypeset,
-    .version = "0.3.0",
+    .version = "0.4.0",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0x80c7e130cee261e8,
     .paths = .{
@@ -15,23 +15,19 @@
         "README.md",
     },
     .dev_dependencies = .{
-        .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.23.2#07dfcc51ee2379ba889c9ffd90486552b648ebcf",
-            .hash = "preflight-0.23.2-LX1ZwpvJOACIjUF5VkbHYCdvspzR8l52UEW-e8KvxMUb",
-        },
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.8.1#cb845fd9aac60d062dda8678d95c7cb4a6992484",
-            .hash = "shakedown-0.8.1-BR8U41mwHQC6oV4qjnBXnYkB3JY0hXaB0hKNI6G2yL6C",
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.11.0#d05613a8c09b7247e22fd6b85ea745d596ff228c",
+            .hash = "shakedown-0.11.0-BR8U4-rzJwDEJvOC3zgB6VopjUc96zF5qt0oCDVq_Jh7",
         },
     },
     .dependencies = .{
         .aegis = .{
-            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.1#1114a8af2ebaa48bee6aa21ba89f077ed6ea65a0",
-            .hash = "aegis-0.5.1-rsxourZqDgA5PtZgqxWGXDk3Pi5lhNR_x5RuATjKxETM",
+            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.7.0#fb7df57451b6b8e753ede69f61a803c04eea054e",
+            .hash = "aegis-0.7.0-rsxoui1IEgApoDllnN_VPRdbMe7LYm2hLSEkaT7HtLno",
         },
         .xenoglyph = .{
-            .url = "git+https://github.com/pedronaugusto/xenoglyph?ref=v0.6.3#499a3ff84764b9f3db0c8dabc151cab5136a0d79",
-            .hash = "xenoglyph-0.6.3-YKXZldERVABrnElqKXm5llsRz36YTy6jVlCqX4Bs_ezF",
+            .url = "git+https://github.com/pedronaugusto/xenoglyph?ref=v0.8.1#4f85ec1218b10d61af708e5c86dbb5e4f83458de",
+            .hash = "xenoglyph-0.8.1-YKXZlVhadgDexM9vEbTJoY3TB2A2YiiAXWdUL87KzvuE",
         },
         .freetype = .{
             .url = "https://github.com/freetype/freetype/archive/37515cf56ba3349656049edbed89ffc6f6466f2d.tar.gz",
@@ -44,8 +40,14 @@
             .hash = "N-V-__8AADKOeACobuJD-5zsUjsREkOlkiHs-rPq2L8t6TZk",
         },
         .retrofit = .{
-            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.1.1#3424583b866bddae13577437c7a5ed054b69444b",
-            .hash = "retrofit-0.1.1-5ZQtkT35AADoLBeZbCoxY6Id--88yEM10tFlQEvKb-8G",
+            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.3.0#9bbf6996584d799d7c8f375908a00e7da3ca4135",
+            .hash = "retrofit-0.3.0-5ZQtkaL-BAB8qjJ9dGnfoJqvGli5dBjUWTyLwz0E24VH",
+        },
+    },
+    .tools = .{
+        .preflight = .{
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.28.0#6ef048d5c2f5d3f937fe89c0f96263605af78f65",
+            .hash = "preflight-0.28.0-LX1ZwnHYSwBgs451HqRB_6d2sg_12VjDCaTaHfd7G8Lf",
         },
     },
 }

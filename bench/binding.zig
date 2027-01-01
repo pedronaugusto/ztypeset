@@ -91,7 +91,7 @@ pub fn main(init: std.process.Init) !void {
     var context: Context = .{ .face = face, .shaper = shaper, .paragraph = paragraph, .long = long, .glyph = font.glyphIndex('g') };
 
     var stdout_buffer: [4096]u8 = undefined;
-    var stdout = std.Io.File.stdout().writer(init.io, &stdout_buffer);
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &stdout_buffer);
     const Row = shakedown.bench.Row(Context, error{Failed});
     const rows = [_]Row{
         .{ .name = "shape_zig", .unit = "sentence", .initial = 1, .run = Context.shapeZig },

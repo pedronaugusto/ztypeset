@@ -84,7 +84,7 @@ fn applied(arena: std.mem.Allocator, text: []const u8, edit: Edit) error{ NotOnc
 
 fn refuse(io: Io, comptime format: []const u8, args: anytype) !u8 {
     var buffer: [512]u8 = undefined;
-    var stderr = Io.File.stderr().writer(io, &buffer);
+    var stderr = Io.File.stderr().writerStreaming(io, &buffer);
     try stderr.interface.print(format, args);
     try stderr.interface.flush();
     return 1;
